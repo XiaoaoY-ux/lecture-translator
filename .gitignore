@@ -1,0 +1,9 @@
+node_modules/
+# 真实密钥只放在本地 .env 里，永远不进仓库
+.env
+.env.*
+!.env.example
+.DS_Store
+*.log
+dist/
+build/

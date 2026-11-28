@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>课件翻译台 · 原版版式双语课件</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="app">
+    <header class="masthead">
+      <div class="brand">
+        <h1>课件翻译台</h1>
+        <p>英文课件 → 保留原版版式的双语课件</p>
+      </div>
+      <nav class="topnav">
+        <button class="navlink is-active" data-view="workbench" type="button">翻译</button>
+        <button class="navlink" data-view="overview" type="button">考前总览</button>
+      </nav>
+      <div class="account">
+        <span id="account-label">未登录</span>
+        <button id="btn-login" class="linkbtn" type="button">登录同步</button>
+        <button id="btn-signout" class="linkbtn hidden" type="button">退出</button>
+      </div>
+    </header>
+
+    <div id="cloud-banner" class="notice hidden"></div>
+
+    <main id="view-workbench" class="view">
+      <section class="intake">
+        <label class="dropzone" id="dropzone" for="file-input">
+          <span class="dz-title">导入英文课件</span>
+          <span class="dz-hint">拖入文件，或点击选择 · 支持 bundler 单文件 HTML 与文字型 PDF</span>
+          <input id="file-input" type="file" accept=".html,.htm,.pdf" hidden>
+        </label>
+        <div class="intake-fields">
+          <label class="field"><span>课程</span><input id="course-input" type="text" placeholder="例如 DSA1" value="DSA1"></label>
+          <label class="field"><span>课次</span><input id="lesson-input" type="text" placeholder="例如 L03"></label>
+          <button id="btn-generate" class="btn btn-solid" type="button" disabled>生成双语课件</button>
+        </div>
+        <p id="file-hint" class="hint"></p>
+      </section>
+
+      <section id="status" class="status hidden"></section>
+
+      <div id="empty-state" class="blank">
+        <h2>把一份英文课件，读成能对照的中文</h2>
+        <p>导入后会重建它原本的版式——配色、字体、插图、页眉页脚都在，中文作为批注行插在每段英文下方。原版与双语随时切换，版式不对就切回原版看。</p>
+        <ol class="steps"><li>导入课件</li><li>生成双语版</li><li>原版 / 双语切换着读</li></ol>
+      </div>
+
+      <div id="result" class="result hidden">
+        <div class="result-head">
+          <div>
+            <h2 id="result-title">双语课件</h2>
+            <p id="result-meta" class="hint"></p>
+          </div>
+          <div class="result-actions">
+            <button id="btn-mode" class="btn btn-quiet" type="button">切到原版</button>
+            <button id="btn-export" class="btn btn-quiet" type="button">导出双语 HTML</button>
+            <button id="btn-save" class="btn btn-quiet hidden" type="button">保存到我的课程</button>
+          </div>
+        </div>
+
+        <div class="result-tabs">
+          <button class="rtab is-active" data-rtab="reader" type="button">双语课件</button>
+          <button class="rtab" data-rtab="review" type="button">复习包</button>
+        </div>
+
+        <section id="rview-reader" class="rview">
+          <div class="reader-bar">
+            <button id="btn-prev" class="btn btn-quiet" type="button" disabled>← 上一页</button>
+            <span id="page-indicator" class="page-indicator">第 1 / 1 页</span>
+            <button id="btn-next" class="btn btn-quiet" type="button" disabled>下一页 →</button>
+            <p id="reader-note" class="hint"></p>
+            <button id="btn-toc" class="btn btn-quiet" type="button">页目录</button>
+          </div>
+          <aside id="toc" class="toc hidden"></aside>
+          <div id="reader-stage" class="reader-stage"></div>
+          <div id="partial-warning" class="notice err hidden"></div>
+        </section>
+
+        <section id="rview-review" class="rview hidden">
+          <div id="review-warning" class="notice err hidden"></div>
+          <div class="review-grid">
+            <section class="panel panel-points">
+              <div class="panel-head"><h3>本节课重点</h3><span class="pill">点击联动</span></div>
+              <div id="points" class="points"></div>
+            </section>
+            <section class="panel panel-graph">
+              <div class="panel-head"><h3>知识图谱</h3><span class="pill">点击节点看解释</span></div>
+              <div id="graph" class="graph"></div>
+            </section>
+            <section class="panel panel-detail">
+              <div class="panel-head"><h3>原文与解释</h3><span class="pill">预生成，不再调模型</span></div>
+              <div id="detail" class="detail"><p class="detail-placeholder">点击左侧任意一条重点，或图中任意节点，这里会展开对应的英文原句与解释。</p></div>
+            </section>
+            <section class="panel panel-vocab">
+              <div class="panel-head"><h3>核心词汇</h3><span class="pill">英文为准</span></div>
+              <div id="vocab" class="vocab"></div>
+            </section>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <main id="view-overview" class="view hidden">
+      <section class="overview-head">
+        <div>
+          <h2>考前总览</h2>
+          <p class="hint">按课程汇总一学期的重点与词卡；点任一课次可打开当次的中文对照（云端存档只保留文本，原版版式请重新导入源课件）。</p>
+        </div>
+        <button id="btn-export-csv" class="btn btn-quiet" type="button" disabled>导出词表 CSV</button>
+      </section>
+      <label class="field overview-select"><span>选择课程</span><select id="course-select"><option value="">— 请先选择 —</option></select></label>
+      <div id="overview-body" class="overview-body"><p class="detail-placeholder">登录后，选择一门课程即可看到汇总结果。</p></div>
+    </main>
+
+    <div id="auth-view" class="sheet hidden">
+      <div class="sheet-card">
+        <h2>登录以同步课件</h2>
+        <p class="hint">登录后，双语课件与复习包按账号存云端，手机和电脑打开同一网址即可同步。不登录也能生成，只是不保存。</p>
+        <div class="auth-tabs">
+          <button class="auth-tab is-active" data-mode="login" type="button">登录</button>
+          <button class="auth-tab" data-mode="signup" type="button">注册</button>
+        </div>
+        <label class="field"><span>邮箱</span><input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com"></label>
+        <label class="field"><span>密码</span><input id="auth-password" type="password" autocomplete="current-password" placeholder="至少 6 位"></label>
+        <div id="otp-field" class="field hidden">
+          <span>邮箱验证码</span>
+          <div class="otp-row">
+            <input id="auth-code" type="text" inputmode="numeric" placeholder="6 位验证码">
+            <button id="btn-send-code" class="btn btn-quiet" type="button">获取验证码</button>
+          </div>
+        </div>
+        <button id="btn-auth-submit" class="btn btn-solid btn-block" type="button">登录</button>
+        <button id="btn-guest" class="btn btn-quiet btn-block" type="button">先不登录，仅体验生成</button>
+        <p id="auth-error" class="auth-error"></p>
+      </div>
+    </div>
+
+    <div id="tb-tip" class="tb-tip hidden"></div>
+  </div>
+
+  <script src="/vendor/pdf.min.js"></script>
+  <script src="/cloud-config.js"></script>
+  <!-- 云 SDK 已本地化到 vendor，离线/录屏时不依赖外部 CDN；加载失败也不影响解析与生成 -->
+  <script src="/vendor/workbuddy-cloud-sdk.js"></script>
+  <script src="/reader.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

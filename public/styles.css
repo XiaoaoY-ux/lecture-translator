@@ -515,3 +515,6 @@ table.wordtable td:first-child { font-family: var(--mono); white-space: nowrap; 
 .reader-stage.is-pdf.is-text .pdf-page { grid-template-columns: 1fr; }
 .reader-stage.is-pdf.is-photo .pdf-pairs { display: none; }
 .reader-stage.is-pdf.is-photo .pdf-page { grid-template-columns: 1fr; }
+
+/* PDF：只剩页面图，占满整行 */
+.reader-stage.is-pdf .pdf-page { grid-template-columns: 1fr; }

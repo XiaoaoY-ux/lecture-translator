@@ -201,7 +201,8 @@
         blocks = out.blocks
         pageCount = out.pageCount
         $('#btn-pdf-view').classList.remove('hidden')
-        $('#btn-pdf-view').textContent = '只看译文'
+        $('#btn-pdf-view').textContent = '看原文'
+        state.pdfOriginal = false
         pages = []
         for (var i = 1; i <= pageCount; i++) pages.push({ page: i, label: '', anchor: 'pdf-page-' + i })
         $('#reader-note').textContent = 'PDF：左边是原页面图，右边是逐段译文；PDF 暂不支持导出双语 HTML'
@@ -268,69 +269,52 @@
     window.pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdf.worker.min.js'
     var pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise
     var blocks = []
+    var sizes = []
     var seq = 0
     var CODE_LINE = /^\s*(?:for|while|if|def|class|import|from|return|print)\b|\bprint\s*\(|#\s*->|\b(?:len|range|enumerate)\s*\(/
     for (var i = 1; i <= pdf.numPages; i++) {
       var page = await pdf.getPage(i)
+      var vp = page.getViewport({ scale: 1 })
+      sizes.push({ w: vp.width, h: vp.height })
       var tc = await page.getTextContent()
       var items = tc.items.filter(function (it) { return it.str && it.str.trim() }).map(function (it) {
+        var m = pdfjsLib.Util.transform(vp.transform, it.transform)
         return {
           str: it.str,
-          x: it.transform[4],
-          y: it.transform[5],
-          h: Math.abs(it.transform[3]) || 10,
+          x: m[4],
+          baseline: m[5],
+          w: Math.abs(it.width || 0),
+          h: it.height || Math.abs(m[3]) || 10,
           mono: /mono|courier|consol/i.test(String(it.fontName || '')),
         }
       })
-      // 按阅读顺序排：y 从大到小（PDF 原点在左下角），同一行再按 x
       items.sort(function (a, b) {
-        if (Math.abs(b.y - a.y) > 2) return b.y - a.y
+        if (Math.abs(b.baseline - a.baseline) > 2) return b.baseline - a.baseline
         return a.x - b.x
       })
       var rows = []
       var cur = null
       items.forEach(function (it) {
-        if (!cur || Math.abs(it.y - cur.y) > Math.max(2.5, it.h * 0.35)) {
-          cur = { y: it.y, h: it.h, text: it.str, mono: it.mono, lastX: it.x, x0: it.x, x1: it.x + it.h * 0.55 }
+        if (!cur || Math.abs(it.baseline - cur.baseline) > Math.max(2.5, it.h * 0.4)) {
+          cur = { baseline: it.baseline, h: it.h, text: it.str, mono: it.mono, x0: it.x, x1: it.x + (it.w || it.h * 0.55) }
           rows.push(cur)
         } else {
-          var gap = it.x - cur.lastX
+          var gap = it.x - cur.x1
           cur.text += (gap > it.h * 0.25 ? ' ' : '') + it.str
-          cur.lastX = it.x
-          cur.x1 = Math.max(cur.x1, it.x + it.h * 0.55)
-          if (it.mono) cur.mono = true
+          cur.x1 = Math.max(cur.x1, it.x + (it.w || it.h * 0.55))
           cur.h = Math.max(cur.h, it.h)
+          if (it.mono) cur.mono = true
         }
       })
-      // 折行合并：上一行没有句末标点、下一行不是新条目时拼成一段
-      var merged = []
-      rows.forEach(function (r) {
-        var prev = merged[merged.length - 1]
-        var t = r.text.trim()
-        var sameKind = prev && prev.mono === r.mono && !/^[•\-*\d]/.test(t)
-        var noEnd = prev && !/[.!?:;”"’]$/.test(prev.text.trim())
-        var gap = prev ? Math.abs(r.y - prev.y) : 999
-        var ox0 = Math.max(prev ? prev.x0 : 0, r.x0)
-        var ox1 = Math.min(prev ? prev.x1 : 0, r.x1)
-        var overlap = prev && (ox1 - ox0) > 0 ? (ox1 - ox0) / Math.max(1, Math.min(prev.x1 - prev.x0, r.x1 - r.x0)) : 0
-        var prevTable = prev && /^(True|False)(\s+(True|False))+$/.test(prev.text.trim())
-        if (prev && sameKind && noEnd && !prevTable && overlap > 0.4 && gap < r.h * 2.2 && t && !/^\d{1,2}\s*\/\s*\d{1,2}$/.test(t)) {
-          prev.text = prev.text.trim() + ' ' + t
-          prev.x1 = Math.max(prev.x1, r.x1)
-        } else {
-          merged.push({ text: t, mono: r.mono, x0: r.x0, x1: r.x1 })
-        }
-      })
-      rows = merged
-      for (var r = 0; r < rows.length; r++) {
-        var rawLine = rows[r].text.replace(/\u00a0/g, ' ')
+      rows.forEach(function (row) {
+        var rawLine = row.text.replace(/\u00a0/g, ' ')
         var t = rawLine.replace(/[ \t]+/g, ' ').trim()
-        if (!t) continue
-        var add = function (type, en) { blocks.push({ id: 'b' + (++seq), page: i, type: type, en: en }) }
-        if (/^\d{1,2}\s*\/\s*\d{1,2}$/.test(t) || /^\d{4}$/.test(t)) { add('meta', t); continue }
-        // 页脚（如 "python · 05"）、纯 True/False 的表格行
-        if (/^[A-Za-z][A-Za-z .]{0,20}[·•]\s*\d{1,3}$/.test(t)) { add('meta', t); continue }
-        if (/^(True|False)(\s+(True|False))+$/.test(t)) { add('code', t); continue }
+        if (!t) return
+        var pos = { x: row.x0, baseline: row.baseline, w: Math.max(8, row.x1 - row.x0), h: Math.max(6, row.h) }
+        var add = function (type, en) { blocks.push({ id: 'b' + (++seq), page: i, type: type, en: en, pos: pos }) }
+        if (/^\d{1,2}\s*\/\s*\d{1,2}$/.test(t) || /^\d{4}$/.test(t)) { add('meta', t); return }
+        if (/^[A-Za-z][A-Za-z .]{0,20}[·•]\s*\d{1,3}$/.test(t)) { add('meta', t); return }
+        if (/^(True|False)(\s+(True|False))+$/.test(t)) { add('code', t); return }
         var codeish = t.length < 120 && (
           /^[\w.\[\]]+\s*=\s*[^=]/.test(t) ||
           /\b(?:print|input|len|range|enumerate|type|def|return)\s*\(/.test(t) ||
@@ -342,13 +326,13 @@
           /(True|False)(\s+(True|False)){2,}/.test(t) ||
           /^[A-Za-z][A-Za-z ]{0,24}:\s*\d+\s*$/.test(t)
         )
-        if (rows[r].mono || /^\s{2,}\S/.test(rawLine) || CODE_LINE.test(t) || codeish) { add('code', rawLine.replace(/\s+$/, '')); continue }
-        if (t.length <= 60 && /^[A-Z0-9][A-Za-z0-9\s\-_:.,()]*$/.test(t) && !/[.!?]$/.test(t)) { add('heading', t); continue }
+        if (row.mono || /^\s{2,}\S/.test(rawLine) || CODE_LINE.test(t) || codeish) { add('code', rawLine.replace(/\s+$/, '')); return }
+        if (t.length <= 60 && /^[A-Z0-9][A-Za-z0-9\s\-_:.,()]*$/.test(t) && !/[.!?]$/.test(t)) { add('heading', t); return }
         add('para', t)
-      }
+      })
     }
     if (!blocks.length) throw new Error('这份 PDF 没有文字层（可能是扫描件），暂不支持')
-    return { pdf: pdf, blocks: blocks, pageCount: pdf.numPages }
+    return { pdf: pdf, blocks: blocks, pageCount: pdf.numPages, sizes: sizes }
   }
 
   function resetResult() {
@@ -690,13 +674,11 @@
     if (on && state.frame) setTimeout(function () { if (state.kind === 'html') applyReader() }, 120)
   })
 
-  // PDF：对照 → 只看译文 → 只看页面图
+  // PDF：中文叠加 ←→ 原文
   $('#btn-pdf-view').addEventListener('click', function () {
-    var stage = $('#reader-stage')
-    var mode = stage.classList.contains('is-text') ? 'photo' : stage.classList.contains('is-photo') ? 'both' : 'text'
-    stage.classList.toggle('is-text', mode === 'text')
-    stage.classList.toggle('is-photo', mode === 'photo')
-    $('#btn-pdf-view').textContent = mode === 'text' ? '只看页面图' : mode === 'photo' ? '回到对照' : '只看译文'
+    state.pdfOriginal = !state.pdfOriginal
+    $('#btn-pdf-view').textContent = state.pdfOriginal ? '显示中文' : '看原文'
+    for (var n = 1; n <= state.pageCount; n++) paintPdfPage(n)
   })
 
   $('#btn-export').addEventListener('click', function () {
@@ -740,15 +722,14 @@
       fig.id = 'pdf-page-' + i
       var canvas = document.createElement('canvas')
       canvas.className = 'pdf-canvas'
-      var pairs = document.createElement('div')
-      pairs.className = 'pdf-pairs'
-      pairs.id = 'pdf-pairs-' + i
+      canvas.dataset.page = String(i)
       fig.appendChild(canvas)
-      fig.appendChild(pairs)
       stage.appendChild(fig)
-      renderPdfPage(pdf, i, canvas)
     }
-    renderPdfPairs()
+    for (var k = 1; k <= pdf.numPages; k++) {
+      await renderPdfPage(pdf, k, document.querySelector('#pdf-page-' + k + ' canvas'))
+      paintPdfPage(k)
+    }
   }
 
   async function renderPdfPage(pdf, num, canvas) {
@@ -759,29 +740,68 @@
       canvas.width = Math.round(vp.width)
       canvas.height = Math.round(vp.height)
       await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise
+      // 留一份原图，切换「原文/中文」时重画
+      var orig = document.createElement('canvas')
+      orig.width = canvas.width
+      orig.height = canvas.height
+      orig.getContext('2d').drawImage(canvas, 0, 0)
+      canvas._orig = orig
     } catch (e) {
-      canvas.replaceWith(document.createTextNode('第 ' + num + ' 页渲染失败：' + e.message))
+      if (canvas) canvas.replaceWith(document.createTextNode('第 ' + num + ' 页渲染失败：' + e.message))
     }
   }
 
-  function renderPdfPairs() {
+  // 把中文直接画到页面图上；代码块、页码、页脚不动
+  function paintPdfPage(num) {
+    var canvas = document.querySelector('#pdf-page-' + num + ' canvas')
+    if (!canvas || !canvas._orig) return
+    var ctx = canvas.getContext('2d')
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(canvas._orig, 0, 0)
+    if (state.pdfOriginal) return
     if (!state.data) return
-    var failed = state.data.failedPages || []
-    for (var i = 1; i <= state.pageCount; i++) {
-      var el = document.getElementById('pdf-pairs-' + i)
-      if (!el) continue
-      var bs = state.data.blocks.filter(function (b) { return Number(b.page) === i && b.type !== 'meta' })
-      el.innerHTML = bs.map(function (b) {
-        if (b.type === 'code') {
-          return '<div class="pdf-pair is-code"><pre>' + esc(b.en) + '</pre></div>'
-        }
-        var zh = b.zh
-          ? '<p class="pdf-zh">' + esc(b.zh) + '</p>'
-          : (failed.indexOf(i) >= 0 ? '<p class="pdf-zh is-missing">本批译文未完成</p>' : '')
-        if (state.mode === 'original') return '<div class="pdf-pair"><p class="pdf-en">' + esc(b.en) + '</p></div>'
-        return '<div class="pdf-pair"><p class="pdf-en">' + esc(b.en) + '</p>' + zh + '</div>'
-      }).join('')
-    }
+    var size = (state.pdfSizes || [])[num - 1] || { w: 960, h: 540 }
+    var scale = canvas.width / size.w
+    var blocks = (state.data.blocks || []).filter(function (b) {
+      return Number(b.page) === num && b.pos && b.zh && b.type !== 'code' && b.type !== 'meta'
+    })
+    var drawItems = blocks.map(function (b) {
+      var x = b.pos.x * scale
+      var baseY = b.pos.baseline * scale
+      var h = Math.max(9, b.pos.h * scale)
+      var maxW = Math.max(30, (size.w - b.pos.x - 2) * scale)
+      var text = String(b.zh).replace(/^译\s*/, '')
+      var fs = h * 0.92
+      ctx.font = '500 ' + fs.toFixed(1) + 'px "Microsoft YaHei","微软雅黑",sans-serif'
+      while (ctx.measureText(text).width > maxW && fs > 7) {
+        fs -= 0.5
+        ctx.font = '500 ' + fs.toFixed(1) + 'px "Microsoft YaHei","微软雅黑",sans-serif'
+      }
+      return { x: x, baseY: baseY, h: h, text: text, fs: fs, w: Math.min(maxW, ctx.measureText(text).width), orig: b.pos.w * scale }
+    })
+    // 先把所有要盖的位置擦干净，再统一写字，避免互相压
+    drawItems.forEach(function (d) {
+      var rgb = [250, 250, 250]
+      try {
+        var px = ctx.getImageData(Math.min(canvas.width - 1, Math.max(0, Math.round(d.x + 4))), Math.min(canvas.height - 1, Math.max(0, Math.round(d.baseY - d.h / 2))), 1, 1).data
+        rgb = [px[0], px[1], px[2]]
+      } catch (e) { /* ignore */ }
+      d.rgb = rgb
+      ctx.fillStyle = 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')'
+      var coverW = Math.min(canvas.width - d.x + 2, Math.max(d.w + 12, d.orig + 16, d.h * 1.2))
+      ctx.fillRect(Math.max(0, d.x - 2), d.baseY - d.h * 1.02, coverW, d.h * 1.22)
+    })
+    drawItems.forEach(function (d) {
+      var lum = (0.299 * d.rgb[0] + 0.587 * d.rgb[1] + 0.114 * d.rgb[2]) / 255
+      ctx.font = '500 ' + d.fs.toFixed(1) + 'px "Microsoft YaHei","微软雅黑",sans-serif'
+      ctx.fillStyle = lum > 0.55 ? '#12202e' : '#f7fafc'
+      ctx.textBaseline = 'alphabetic'
+      ctx.fillText(d.text, d.x, d.baseY - d.h * 0.12)
+    })
+  }
+
+  function renderPdfPairs() {
+    // PDF 不再提供右侧列表：中文已经画进页面图
   }
 
   // ── 文本存档阅读器（云端旧记录没有原版文档，只能文本对照）──────────

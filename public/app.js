@@ -38,6 +38,7 @@
     pageCount: 0,
     filename: '',
     lessonAuto: true,
+    courseAuto: true,
     data: null,
     currentPage: 1,
     pdf: null,
@@ -151,7 +152,17 @@
   })
 
   // ── 文件导入 ─────────────────────────────────────────────────────
+  function guessCourse(name) {
+    var m = /course[_\- ]?(\d{1,2})/i.exec(name || '')
+    if (m) return 'Course ' + m[1]
+    m = /(?:^|[^a-z])(dsa|python|math|ai)[_\- ]?(\d{1,2})?/i.exec(name || '')
+    if (m) return m[1].toUpperCase() + (m[2] ? ' ' + m[2] : '')
+    return ''
+  }
+
   function guessLesson(name) {
+    var c = /course[_\-\s]?(\d{1,2})/i.exec(name || '')
+    if (c) return 'L' + String(c[1]).padStart(2, '0')
     var m = name.match(/(?:L|lesson|lecture|course)[_\s-]*(\d{1,2})/i)
     return m ? ((/course/i.test(m[0]) ? 'Course ' : 'L') + m[1].padStart(2, '0')) : name.replace(/\.(html?|pdf)$/i, '')
   }
@@ -168,6 +179,8 @@
     if (f) ingest(f)
   })
   $('#lesson-input').addEventListener('input', function () { state.lessonAuto = false })
+
+  $('#course-input').addEventListener('input', function () { state.courseAuto = false })
 
   $('#file-input').addEventListener('change', function (e) {
     var f = e.target.files[0]
@@ -189,7 +202,7 @@
         pageCount = out.pageCount
         pages = []
         for (var i = 1; i <= pageCount; i++) pages.push({ page: i, label: '', anchor: 'pdf-page-' + i })
-        $('#reader-note').textContent = 'PDF：上为原页面图，下为逐句译文（版式只保真到页面图）'
+        $('#reader-note').textContent = 'PDF：左边是原页面图，右边是逐段译文；PDF 暂不支持导出双语 HTML'
       } else {
         var text = await file.text()
         var built = TB.build(text)
@@ -215,6 +228,11 @@
         $('#lesson-input').value = guessed
         state.lessonAuto = true
       }
+      var courseGuess = guessCourse(file.name)
+      if (courseGuess && (!$('#course-input').value.trim() || state.courseAuto)) {
+        $('#course-input').value = courseGuess
+        state.courseAuto = true
+      }
 
       var translatable = 0, codeBlocks = 0
       blocks.forEach(function (b) {
@@ -230,7 +248,7 @@
       $('#rview-review').classList.add('hidden')
       $('#rview-feynman').classList.add('hidden')
       $('#btn-fullscreen').classList.remove('hidden')
-      $('#btn-export').classList.remove('hidden')
+      $('#btn-export').classList.toggle('hidden', state.kind === 'pdf')
       $('#btn-toc').classList.remove('hidden')
       resetStats()
       setStats({ pages: pageCount, blocks: translatable })
@@ -253,24 +271,57 @@
     for (var i = 1; i <= pdf.numPages; i++) {
       var page = await pdf.getPage(i)
       var tc = await page.getTextContent()
-      var rows = []
-      var lastY = null, buf = [], mono = false
-      var flush = function () { if (buf.length) { rows.push({ text: buf.join(' '), mono: mono }); buf = []; mono = false } }
-      tc.items.forEach(function (it) {
-        if (!it.str) return
-        var y = Math.round(it.transform[5])
-        if (lastY !== null && Math.abs(y - lastY) > 3) flush()
-        buf.push(it.str); lastY = y
-        if (/mono|courier|consol/i.test(String(it.fontName || ''))) mono = true
+      var items = tc.items.filter(function (it) { return it.str && it.str.trim() }).map(function (it) {
+        return {
+          str: it.str,
+          x: it.transform[4],
+          y: it.transform[5],
+          h: Math.abs(it.transform[3]) || 10,
+          mono: /mono|courier|consol/i.test(String(it.fontName || '')),
+        }
       })
-      flush()
+      // 按阅读顺序排：y 从大到小（PDF 原点在左下角），同一行再按 x
+      items.sort(function (a, b) {
+        if (Math.abs(b.y - a.y) > 2) return b.y - a.y
+        return a.x - b.x
+      })
+      var rows = []
+      var cur = null
+      items.forEach(function (it) {
+        if (!cur || Math.abs(it.y - cur.y) > Math.max(2.5, it.h * 0.35)) {
+          cur = { y: it.y, h: it.h, text: it.str, mono: it.mono, lastX: it.x }
+          rows.push(cur)
+        } else {
+          var gap = it.x - cur.lastX
+          cur.text += (gap > it.h * 0.25 ? ' ' : '') + it.str
+          cur.lastX = it.x
+          if (it.mono) cur.mono = true
+          cur.h = Math.max(cur.h, it.h)
+        }
+      })
+      // 折行合并：上一行没有句末标点、下一行不是新条目时拼成一段
+      var merged = []
+      rows.forEach(function (r) {
+        var prev = merged[merged.length - 1]
+        var t = r.text.trim()
+        var sameKind = prev && prev.mono === r.mono && !/^[•\-*\d]/.test(t)
+        var noEnd = prev && !/[.!?:;”"’]$/.test(prev.text.trim())
+        var gap = prev ? Math.abs(r.y - prev.y) : 999
+        if (prev && sameKind && noEnd && gap < r.h * 2.2 && t && !/^\d{1,2}\s*\/\s*\d{1,2}$/.test(t)) {
+          prev.text = prev.text.trim() + ' ' + t
+        } else {
+          merged.push({ text: t, mono: r.mono })
+        }
+      })
+      rows = merged
       for (var r = 0; r < rows.length; r++) {
         var rawLine = rows[r].text.replace(/\u00a0/g, ' ')
         var t = rawLine.replace(/[ \t]+/g, ' ').trim()
         if (!t) continue
         var add = function (type, en) { blocks.push({ id: 'b' + (++seq), page: i, type: type, en: en }) }
         if (/^\d{1,2}\s*\/\s*\d{1,2}$/.test(t) || /^\d{4}$/.test(t)) { add('meta', t); continue }
-        if (rows[r].mono || /^\s{2,}\S/.test(rawLine) || CODE_LINE.test(t)) { add('code', rawLine.replace(/\s+$/, '')); continue }
+        var codeish = t.length < 100 && (/^[\w.\[\]]+\s*=\s*[^=]/.test(t) || /\b(?:print|input|len|range|enumerate|def|return)\s*\(/.test(t) || /#\s*\w+/.test(t))
+        if (rows[r].mono || /^\s{2,}\S/.test(rawLine) || CODE_LINE.test(t) || codeish) { add('code', rawLine.replace(/\s+$/, '')); continue }
         if (t.length <= 60 && /^[A-Z0-9][A-Za-z0-9\s\-_:.,()]*$/.test(t) && !/[.!?]$/.test(t)) { add('heading', t); continue }
         add('para', t)
       }

@@ -51,6 +51,15 @@ npm test           # 29 + 25 条断言，不联网、不消耗额度
 
 见 [部署说明.md](./部署说明.md)：GitHub 存代码 + 任意 Node 云主机（Render 等）跑服务，Key 走平台环境变量。
 
+**在线地址**：<https://lecture-translator-75wl.onrender.com/>（忘了网址就回这个 README；本地也能跑，见上）
+
+## 网址丢了 / 网站打不开怎么办
+
+1. **找网址**：GitHub 仓库首页（本文件第一行）或 Render 后台的服务页；
+2. **临时用**：本地跑 `npm start` → <http://localhost:3000>，功能一样（Key 读本地 `.env`）；
+3. **重新发布**：代码在 GitHub，按 [部署说明.md](./部署说明.md) 再部署一次即可；
+4. **已生成的内容**：导出的 `.bilingual.html` 是独立文件，不依赖网站。
+
 ## 已知局限
 
 - PDF 没有 DOM，版式只能保真到「页面图 + 逐句译文」；

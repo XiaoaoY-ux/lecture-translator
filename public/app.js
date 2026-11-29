@@ -37,6 +37,7 @@
     pages: [],
     pageCount: 0,
     filename: '',
+    lessonAuto: true,
     data: null,
     currentPage: 1,
     pdf: null,
@@ -166,6 +167,8 @@
     var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]
     if (f) ingest(f)
   })
+  $('#lesson-input').addEventListener('input', function () { state.lessonAuto = false })
+
   $('#file-input').addEventListener('change', function (e) {
     var f = e.target.files[0]
     if (f) ingest(f)
@@ -207,7 +210,11 @@
       state.filename = file.name
       state.data = null
 
-      if (!$('#lesson-input').value.trim()) $('#lesson-input').value = guessLesson(file.name)
+      var guessed = guessLesson(file.name)
+      if (!$('#lesson-input').value.trim() || state.lessonAuto) {
+        $('#lesson-input').value = guessed
+        state.lessonAuto = true
+      }
 
       var translatable = 0, codeBlocks = 0
       blocks.forEach(function (b) {

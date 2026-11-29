@@ -203,7 +203,6 @@
         $('#btn-pdf-view').classList.remove('hidden')
         $('#btn-pdf-view').textContent = '看原文'
         state.pdfOriginal = false
-        $('#reader-stage').classList.remove('is-orig')
         pages = []
         for (var i = 1; i <= pageCount; i++) pages.push({ page: i, label: '', anchor: 'pdf-page-' + i })
         $('#reader-note').textContent = 'PDF：左边是原页面图，右边是逐段译文；PDF 暂不支持导出双语 HTML'
@@ -599,34 +598,10 @@
     return stage.getBoundingClientRect().top + window.scrollY + sec.getBoundingClientRect().top * state.scale
   }
 
-  // 找到真正在滚动的容器（全屏时是卡片内部，不是 window）
-  function findScroller(el) {
-    var node = el && el.parentElement
-    while (node && node !== document.body) {
-      var st = getComputedStyle(node)
-      var oy = st.overflowY
-      if ((oy === 'auto' || oy === 'scroll') && node.scrollHeight > node.clientHeight + 4) return node
-      node = node.parentElement
-    }
-    return null
-  }
-
   function gotoPage(n) {
     n = Math.max(1, Math.min(state.pageCount || 1, n))
-    var el = null
-    if (state.kind === 'pdf') el = document.getElementById('pdf-page-' + n)
-    else if (state.kind === 'text') el = document.getElementById('text-page-' + n)
-    if (el) {
-      var scroller = findScroller(el)
-      if (scroller) {
-        var delta = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top
-        scroller.scrollTo({ top: Math.max(0, scroller.scrollTop + delta - 96), behavior: 'smooth' })
-      } else {
-        window.scrollTo({ top: Math.max(0, pageTop(n) - 104), behavior: 'smooth' })
-      }
-    } else {
-      window.scrollTo({ top: Math.max(0, pageTop(n) - 104), behavior: 'smooth' })
-    }
+    var top = pageTop(n)
+    window.scrollTo({ top: Math.max(0, top - 104), behavior: 'smooth' })
     state.currentPage = n
     updatePageUI()
   }
@@ -724,11 +699,11 @@
     if (on && state.frame) setTimeout(function () { if (state.kind === 'html') applyReader() }, 120)
   })
 
-  // PDF：中文讲义页 ←→ 原文页
+  // PDF：图下中文 ←→ 只看原文
   $('#btn-pdf-view').addEventListener('click', function () {
     state.pdfOriginal = !state.pdfOriginal
     $('#btn-pdf-view').textContent = state.pdfOriginal ? '显示中文' : '看原文'
-    $('#reader-stage').classList.toggle('is-orig', state.pdfOriginal)
+    for (var n = 1; n <= state.pageCount; n++) paintPdfPage(n)
   })
 
   $('#btn-export').addEventListener('click', function () {
@@ -767,99 +742,133 @@
     var pdf = state.pdf
     if (!pdf) return
     for (var i = 1; i <= pdf.numPages; i++) {
-      var sec = document.createElement('section')
-      sec.className = 'pdf-zh-page'
-      sec.id = 'pdf-page-' + i
-      sec.innerHTML = '<div class="pdf-zh-loading">第 ' + i + ' 页渲染中…</div>'
-      stage.appendChild(sec)
+      var fig = document.createElement('figure')
+      fig.className = 'pdf-page'
+      fig.id = 'pdf-page-' + i
+      var canvas = document.createElement('canvas')
+      canvas.className = 'pdf-canvas'
+      fig.appendChild(canvas)
+      stage.appendChild(fig)
     }
     for (var k = 1; k <= pdf.numPages; k++) {
-      var canvas = await renderPdfPageCanvas(pdf, k)
-      if (canvas) buildPdfZhPage(k, canvas)
+      await renderPdfPage(pdf, k, document.querySelector('#pdf-page-' + k + ' canvas'))
+      paintPdfPage(k)
     }
   }
 
-  async function renderPdfPageCanvas(pdf, num) {
+  async function renderPdfPage(pdf, num, canvas) {
     try {
       var page = await pdf.getPage(num)
       var base = page.getViewport({ scale: 1 })
       var targetW = Math.min(1600, Math.max(1100, Math.round((window.devicePixelRatio || 1) * 900)))
       var vp = page.getViewport({ scale: targetW / base.width })
-      var canvas = document.createElement('canvas')
       canvas.width = Math.round(vp.width)
       canvas.height = Math.round(vp.height)
       await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise
-      return canvas
+      var orig = document.createElement('canvas')
+      orig.width = canvas.width
+      orig.height = canvas.height
+      orig.getContext('2d').drawImage(canvas, 0, 0)
+      canvas._orig = orig
     } catch (e) {
-      return null
+      if (canvas) canvas.replaceWith(document.createTextNode('第 ' + num + ' 页渲染失败：' + e.message))
     }
   }
 
-  // 把一页排成中文讲义：标题/正文按阅读顺序，代码块裁图保留
-  function buildPdfZhPage(num, canvas) {
-    var sec = document.getElementById('pdf-page-' + num)
-    if (!sec || !state.data) return
+  // 半透明底 + 中文叠在原文位置
+  function paintPdfPage(num) {
+    var canvas = document.querySelector('#pdf-page-' + num + ' canvas')
+    if (!canvas || !canvas._orig) return
+    var ctx = canvas.getContext('2d')
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.drawImage(canvas._orig, 0, 0)
+    if (state.pdfOriginal || !state.data) return
     var size = (state.pdfSizes || [])[num - 1] || { w: 960, h: 540 }
     var scale = canvas.width / size.w
-    var all = (state.data.blocks || []).filter(function (b) { return Number(b.page) === num && b.pos })
-    all.sort(function (a, b) {
-      if (Math.abs(a.pos.top - b.pos.top) > 4) return a.pos.top - b.pos.top
-      return a.pos.x - b.pos.x
+    var blocks = (state.data.blocks || []).filter(function (b) {
+      return Number(b.page) === num && b.pos && b.zh && b.type !== 'code' && b.type !== 'meta'
     })
-
-    function crop(box) {
-      var pad = 6
-      var x = Math.max(0, (box.x0) * scale - pad)
-      var y = Math.max(0, (box.top) * scale - pad)
-      var w = Math.min(canvas.width - x, (box.x1 - box.x0) * scale + pad * 2)
-      var h = Math.min(canvas.height - y, (box.bottom - box.top) * scale + pad * 2)
-      if (w < 4 || h < 4) return ''
-      var c = document.createElement('canvas')
-      c.width = w
-      c.height = h
-      c.getContext('2d').drawImage(canvas, -x, -y)
-      return c.toDataURL('image/png')
-    }
-
-    var html = '<div class="pdf-zh-inner">'
-    var i = 0
-    while (i < all.length) {
-      var b = all[i]
-      if (b.type === 'code') {
-        var box = { x0: b.pos.x, x1: b.pos.x + b.pos.w, top: b.pos.top, bottom: b.pos.bottom }
-        var j = i + 1
-        while (j < all.length && all[j].type === 'code' && all[j].pos.top - box.bottom < 40) {
-          box.x1 = Math.max(box.x1, all[j].pos.x + all[j].pos.w)
-          box.top = Math.min(box.top, all[j].pos.top)
-          box.bottom = Math.max(box.bottom, all[j].pos.bottom)
-          j++
+    blocks.forEach(function (b) {
+      var text = String(b.zh).replace(/^译\s*/, '').trim()
+      if (!text || text === String(b.en).trim()) return
+      var x = b.pos.x * scale
+      var top = (b.pos.top || b.pos.baseline) * scale
+      var boxH = Math.max(9, (b.pos.bottom - b.pos.top) * scale + b.pos.h * scale * 0.5)
+      var maxW = Math.max(30, Math.min((size.w - b.pos.x - 2) * scale, b.pos.w * scale * 1.6))
+      var fs = Math.max(9, b.pos.h * scale * 0.92)
+      ctx.font = '500 ' + fs.toFixed(1) + 'px "Microsoft YaHei","微软雅黑",sans-serif'
+      var lines = wrapPdfText(ctx, text, maxW)
+      while (lines.length * fs * 1.3 > boxH * 1.05 && fs > 7) {
+        fs -= 0.6
+        ctx.font = '500 ' + fs.toFixed(1) + 'px "Microsoft YaHei","微软雅黑",sans-serif'
+        lines = wrapPdfText(ctx, text, maxW)
+      }
+      // 取这一块区域里出现最多的颜色当底色（渐变/条纹也能贴合）
+      var rgb = [250, 250, 250]
+      try {
+        var bwPx = Math.max(4, Math.min(canvas.width - x, Math.max(maxW, 40)))
+        var bhPx = Math.max(4, Math.min(canvas.height - top, boxH))
+        var imgData = ctx.getImageData(Math.max(0, Math.round(x)), Math.max(0, Math.round(top)), Math.round(bwPx), Math.round(bhPx)).data
+        var counts = {}
+        var bestN = 0
+        for (var pi = 0; pi < imgData.length; pi += 4 * 5) {
+          var key = (imgData[pi] >> 4) + ',' + (imgData[pi + 1] >> 4) + ',' + (imgData[pi + 2] >> 4)
+          counts[key] = (counts[key] || 0) + 1
+          if (counts[key] > bestN) { bestN = counts[key]; rgb = [imgData[pi], imgData[pi + 1], imgData[pi + 2]] }
         }
-        var data = crop(box)
-        if (data) html += '<figure class="pdf-zh-code"><img src="' + data + '" alt="代码"></figure>'
-        i = j
-        continue
-      }
-      if (b.type === 'meta') { i++; continue }
-      // 同一水平线的多列（表格单元格）合成一行
-      var row = [b]
-      var j2 = i + 1
-      while (j2 < all.length && all[j2].type !== 'code' && all[j2].type !== 'meta' && Math.abs(all[j2].pos.top - b.pos.top) <= 6) {
-        row.push(all[j2]); j2++
-      }
-      var cells = row.map(function (x) { return String(x.zh || x.en || '').replace(/^译\s*/, '').trim() }).filter(Boolean)
-      if (cells.length) {
-        if (cells.length === 1) html += '<p class="' + (b.type === 'heading' ? 'pdf-zh-h' : 'pdf-zh-p') + '">' + esc(cells[0]) + '</p>'
-        else html += '<p class="pdf-zh-p pdf-zh-row">' + cells.map(esc).join(' ｜ ') + '</p>'
-      }
-      i = j2
+      } catch (e) { /* ignore */ }
+      var textW = 0
+      lines.forEach(function (ln) { textW = Math.max(textW, ctx.measureText(ln).width) })
+      var enW = 0
+      try { enW = ctx.measureText(String(b.en)).width * 1.12 } catch (e) { /* ignore */ }
+      var maskW = Math.min(canvas.width - x + 3, Math.max(textW, enW, 30) + 10)
+      var lum = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255
+      ctx.save()
+      ctx.fillStyle = 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')'
+      var r = Math.min(boxH / 2, Math.max(3, fs * 0.28))
+      roundRect(ctx, Math.max(0, x - 3), Math.max(0, top - 1), maskW, Math.min(canvas.height - top + 1, boxH), r)
+      ctx.fill()
+      ctx.restore()
+      ctx.save()
+      ctx.fillStyle = lum > 0.55 ? '#0f172a' : '#f8fafc'
+      ctx.shadowColor = lum > 0.55 ? 'rgba(255,255,255,.55)' : 'rgba(0,0,0,.55)'
+      ctx.shadowBlur = 3
+      ctx.textBaseline = 'top'
+      lines.forEach(function (ln, idx) {
+        ctx.fillText(ln, x, top + 1 + idx * fs * 1.3)
+      })
+      ctx.restore()
+    })
+  }
+
+  function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath()
+    ctx.moveTo(x + r, y)
+    ctx.lineTo(x + w - r, y)
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r)
+    ctx.lineTo(x + w, y + h - r)
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h)
+    ctx.lineTo(x + r, y + h)
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r)
+    ctx.lineTo(x, y + r)
+    ctx.quadraticCurveTo(x, y, x + r, y)
+    ctx.closePath()
+  }
+
+  function wrapPdfText(ctx, text, maxW) {
+    var out = []
+    var cur = ''
+    for (var i = 0; i < text.length; i++) {
+      var ch = text[i]
+      if (ctx.measureText(cur + ch).width > maxW && cur) { out.push(cur); cur = ch }
+      else cur += ch
     }
-    // 原文页（切换用）
-    html += '</div>'
-    html += '<figure class="pdf-orig"><img src="' + canvas.toDataURL('image/png') + '" alt="第 ' + num + ' 页原文"></figure>'
-    sec.innerHTML = html
+    if (cur) out.push(cur)
+    return out
   }
 
   function renderPdfCaptions() {}
+
   function renderPdfPairs() {}
 
   // ── 文本存档阅读器（云端旧记录没有原版文档，只能文本对照）──────────

@@ -800,9 +800,49 @@
         })
       }
       d.rgb = rgb
-      ctx.fillStyle = 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')'
-      var coverW = Math.min(canvas.width - d.x + 2, Math.max(d.w + 12, d.orig + 16, d.h * 1.2))
-      ctx.fillRect(Math.max(0, d.x - 2), d.baseY - d.h * 1.02, coverW, d.h * 1.22)
+      var coverW = Math.min(canvas.width - d.x + 4, Math.max(d.w + 10, d.orig + 12, d.h * 1.2))
+      var padX = 3
+      var bx = Math.max(0, d.x - padX)
+      var by = d.baseY - d.h * 1.0
+      var bw = coverW + padX
+      var bh = d.h * 1.16
+      var r = Math.min(bh / 2, Math.max(4, d.h * 0.28))
+      // 圆角 + 轻微透明，让色块看起来像“卡片上的标签”，不是补丁
+      // 上下各取一色，做一条竖向渐变再填，圆角、无明显补丁边
+      function pickAt(yy) {
+        var arr = []
+        ;[0.03, 0.25, 0.5, 0.75, 0.97].forEach(function (p) {
+          try {
+            var px = ctx.getImageData(Math.min(canvas.width - 1, Math.max(0, Math.round(d.x + Math.max(3, d.w * p)))), Math.min(canvas.height - 1, Math.max(0, Math.round(yy))), 1, 1).data
+            arr.push([px[0], px[1], px[2]])
+          } catch (e) { /* ignore */ }
+        })
+        if (!arr.length) return 'rgb(250,250,250)'
+        return 'rgb(' + [0, 1, 2].map(function (c) {
+          var v = arr.map(function (q) { return q[c] }).sort(function (a, b) { return a - b })
+          return v[Math.floor(v.length / 2)]
+        }).join(',') + ')'
+      }
+      var cTop = pickAt(d.baseY - d.h * 1.18)
+      var cBot = pickAt(d.baseY + d.h * 0.12)
+      var grad = ctx.createLinearGradient(0, by, 0, by + bh)
+      grad.addColorStop(0, cTop)
+      grad.addColorStop(1, cBot)
+      ctx.save()
+      ctx.fillStyle = grad
+      ctx.beginPath()
+      ctx.moveTo(bx + r, by)
+      ctx.lineTo(bx + bw - r, by)
+      ctx.quadraticCurveTo(bx + bw, by, bx + bw, by + r)
+      ctx.lineTo(bx + bw, by + bh - r)
+      ctx.quadraticCurveTo(bx + bw, by + bh, bx + bw - r, by + bh)
+      ctx.lineTo(bx + r, by + bh)
+      ctx.quadraticCurveTo(bx, by + bh, bx, by + bh - r)
+      ctx.lineTo(bx, by + r)
+      ctx.quadraticCurveTo(bx, by, bx + r, by)
+      ctx.closePath()
+      ctx.fill()
+      ctx.restore()
     })
     drawItems.forEach(function (d) {
       var lum = (0.299 * d.rgb[0] + 0.587 * d.rgb[1] + 0.114 * d.rgb[2]) / 255

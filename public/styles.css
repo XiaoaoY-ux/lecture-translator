@@ -454,3 +454,31 @@ table.wordtable td:first-child { font-family: var(--mono); white-space: nowrap; 
 .side-clear:hover { color: #ffb4a8; }
 .saved-del { opacity: .55; }
 .saved-del:hover { opacity: 1; color: #ffb4a8; }
+
+/* 删改按钮：在深色侧栏里要一眼看见 */
+.side-clear {
+  border: 1px solid rgba(255, 120, 100, .5);
+  background: rgba(255, 90, 70, .14);
+  color: #ffb0a2;
+  border-radius: 6px;
+  padding: 2px 9px;
+  font: 11px/1.6 var(--mono);
+  letter-spacing: .04em;
+  cursor: pointer;
+  opacity: 1;
+}
+.side-clear:hover { background: rgba(255, 90, 70, .26); color: #fff; border-color: rgba(255, 150, 130, .8); }
+.saved-del {
+  opacity: 1;
+  color: #ff9b8a;
+  font-size: 17px;
+  line-height: 1;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, .05);
+}
+.saved-del:hover { color: #fff; background: rgba(214, 58, 42, .8); }
+.saved-row:hover .saved-item { color: #fff; }

@@ -528,3 +528,15 @@ table.wordtable td:first-child { font-family: var(--mono); white-space: nowrap; 
 
 /* 全屏时 PDF 阅读区自己滚 */
 .card:fullscreen .reader-stage.is-pdf { overflow-y: auto; }
+
+/* PDF：中文讲义页 */
+.reader-stage.is-pdf .pdf-zh-page { margin: 0 0 26px; }
+.pdf-zh-inner { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 30px 34px; box-shadow: 0 2px 10px rgba(15,23,42,.05); }
+.pdf-zh-h { margin: 0 0 10px; font-size: 19px; font-weight: 700; color: var(--ink); line-height: 1.45; }
+.pdf-zh-p { margin: 0 0 12px; font-size: 14px; line-height: 1.85; color: var(--ink); }
+.pdf-zh-code { margin: 6px 0 16px; }
+.pdf-zh-code img { max-width: 100%; border-radius: 8px; }
+.pdf-orig { display: none; margin: 0; }
+.pdf-orig img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+.reader-stage.is-orig .pdf-zh-inner { display: none; }
+.reader-stage.is-orig .pdf-orig { display: block; }

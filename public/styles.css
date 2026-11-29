@@ -525,3 +525,6 @@ table.wordtable td:first-child { font-family: var(--mono); white-space: nowrap; 
 .pdf-caption { margin-top: 14px; padding: 0 4px; }
 .pdf-caption.hidden { display: none; }
 .pdf-cap { margin: 0 0 10px; padding-left: 12px; border-left: 2px solid rgba(99,102,241,.45); font-size: 13.5px; line-height: 1.8; color: var(--ink); }
+
+/* 全屏时 PDF 阅读区自己滚 */
+.card:fullscreen .reader-stage.is-pdf { overflow-y: auto; }

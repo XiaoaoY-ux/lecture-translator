@@ -598,10 +598,34 @@
     return stage.getBoundingClientRect().top + window.scrollY + sec.getBoundingClientRect().top * state.scale
   }
 
+  // 找到真正在滚动的容器（全屏时是卡片内部，不是 window）
+  function findScroller(el) {
+    var node = el && el.parentElement
+    while (node && node !== document.body) {
+      var st = getComputedStyle(node)
+      var oy = st.overflowY
+      if ((oy === 'auto' || oy === 'scroll') && node.scrollHeight > node.clientHeight + 4) return node
+      node = node.parentElement
+    }
+    return null
+  }
+
   function gotoPage(n) {
     n = Math.max(1, Math.min(state.pageCount || 1, n))
-    var top = pageTop(n)
-    window.scrollTo({ top: Math.max(0, top - 104), behavior: 'smooth' })
+    var el = null
+    if (state.kind === 'pdf') el = document.getElementById('pdf-page-' + n)
+    else if (state.kind === 'text') el = document.getElementById('text-page-' + n)
+    if (el) {
+      var scroller = findScroller(el)
+      if (scroller) {
+        var delta = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+        scroller.scrollTo({ top: Math.max(0, scroller.scrollTop + delta - 96), behavior: 'smooth' })
+      } else {
+        window.scrollTo({ top: Math.max(0, pageTop(n) - 104), behavior: 'smooth' })
+      }
+    } else {
+      window.scrollTo({ top: Math.max(0, pageTop(n) - 104), behavior: 'smooth' })
+    }
     state.currentPage = n
     updatePageUI()
   }

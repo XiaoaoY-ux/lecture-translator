@@ -200,6 +200,8 @@
         state.frame = null
         blocks = out.blocks
         pageCount = out.pageCount
+        $('#btn-pdf-view').classList.remove('hidden')
+        $('#btn-pdf-view').textContent = '只看译文'
         pages = []
         for (var i = 1; i <= pageCount; i++) pages.push({ page: i, label: '', anchor: 'pdf-page-' + i })
         $('#reader-note').textContent = 'PDF：左边是原页面图，右边是逐段译文；PDF 暂不支持导出双语 HTML'
@@ -686,6 +688,15 @@
     var btn = $('#btn-fullscreen')
     if (btn) btn.textContent = on ? '退出全屏' : '全屏'
     if (on && state.frame) setTimeout(function () { if (state.kind === 'html') applyReader() }, 120)
+  })
+
+  // PDF：对照 → 只看译文 → 只看页面图
+  $('#btn-pdf-view').addEventListener('click', function () {
+    var stage = $('#reader-stage')
+    var mode = stage.classList.contains('is-text') ? 'photo' : stage.classList.contains('is-photo') ? 'both' : 'text'
+    stage.classList.toggle('is-text', mode === 'text')
+    stage.classList.toggle('is-photo', mode === 'photo')
+    $('#btn-pdf-view').textContent = mode === 'text' ? '只看页面图' : mode === 'photo' ? '回到对照' : '只看译文'
   })
 
   $('#btn-export').addEventListener('click', function () {

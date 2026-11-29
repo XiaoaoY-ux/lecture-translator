@@ -307,6 +307,23 @@
   }
 
   // ── 生成 ─────────────────────────────────────────────────────────
+  // 生成请求：150 秒超时；网络层失败由调用方重试一次
+  async function postGenerate(body) {
+    var ctrl = new AbortController()
+    var timer = setTimeout(function () { ctrl.abort() }, 150000)
+    try {
+      var r = await fetch('/api/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: body,
+        signal: ctrl.signal,
+      })
+      return await r.json()
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   $('#btn-generate').addEventListener('click', async function () {
     if (!state.blocks || !state.blocks.length) { setStatus('请先导入课件。', true); return }
     var btn = $('#btn-generate')
@@ -316,12 +333,16 @@
     setCardStatus('busy', '生成中')
     startElapsed('正在翻译：① 术语表 + 复习包 ② 按页分批并发翻译')
     try {
-      var r = await fetch('/api/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ blocks: state.blocks, pageLabels: labels, filename: state.filename }),
-      })
-      var j = await r.json()
+      var body = JSON.stringify({ blocks: state.blocks, pageLabels: labels, filename: state.filename })
+      var j
+      try {
+        j = await postGenerate(body)
+      } catch (e1) {
+        // 免费实例刚被唤醒 / 网络抖动时，连接可能直接被掐断，重试一次通常就好
+        setStatus('连接中断，正在自动重试一次（免费实例刚唤醒时常见）…')
+        await new Promise(function (r2) { setTimeout(r2, 1500) })
+        j = await postGenerate(body)
+      }
       stopElapsed()
       if (!j.ok) {
         setCardStatus('error', '生成失败')
@@ -349,7 +370,7 @@
       }
     } catch (e) {
       stopElapsed()
-      setStatus('请求失败：' + e.message, true)
+      setStatus('请求失败：' + (e && e.name === 'AbortError' ? '生成超时（超过 150 秒）' : (e && e.message)) + '。免费实例刚唤醒时可能发生，稍等几秒再点一次「生成双语课件」。', true)
     } finally {
       btn.disabled = false
     }

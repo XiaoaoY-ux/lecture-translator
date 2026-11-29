@@ -289,12 +289,13 @@
       var cur = null
       items.forEach(function (it) {
         if (!cur || Math.abs(it.y - cur.y) > Math.max(2.5, it.h * 0.35)) {
-          cur = { y: it.y, h: it.h, text: it.str, mono: it.mono, lastX: it.x }
+          cur = { y: it.y, h: it.h, text: it.str, mono: it.mono, lastX: it.x, x0: it.x, x1: it.x + it.h * 0.55 }
           rows.push(cur)
         } else {
           var gap = it.x - cur.lastX
           cur.text += (gap > it.h * 0.25 ? ' ' : '') + it.str
           cur.lastX = it.x
+          cur.x1 = Math.max(cur.x1, it.x + it.h * 0.55)
           if (it.mono) cur.mono = true
           cur.h = Math.max(cur.h, it.h)
         }
@@ -307,10 +308,15 @@
         var sameKind = prev && prev.mono === r.mono && !/^[•\-*\d]/.test(t)
         var noEnd = prev && !/[.!?:;”"’]$/.test(prev.text.trim())
         var gap = prev ? Math.abs(r.y - prev.y) : 999
-        if (prev && sameKind && noEnd && gap < r.h * 2.2 && t && !/^\d{1,2}\s*\/\s*\d{1,2}$/.test(t)) {
+        var ox0 = Math.max(prev ? prev.x0 : 0, r.x0)
+        var ox1 = Math.min(prev ? prev.x1 : 0, r.x1)
+        var overlap = prev && (ox1 - ox0) > 0 ? (ox1 - ox0) / Math.max(1, Math.min(prev.x1 - prev.x0, r.x1 - r.x0)) : 0
+        var prevTable = prev && /^(True|False)(\s+(True|False))+$/.test(prev.text.trim())
+        if (prev && sameKind && noEnd && !prevTable && overlap > 0.4 && gap < r.h * 2.2 && t && !/^\d{1,2}\s*\/\s*\d{1,2}$/.test(t)) {
           prev.text = prev.text.trim() + ' ' + t
+          prev.x1 = Math.max(prev.x1, r.x1)
         } else {
-          merged.push({ text: t, mono: r.mono })
+          merged.push({ text: t, mono: r.mono, x0: r.x0, x1: r.x1 })
         }
       })
       rows = merged
@@ -320,7 +326,20 @@
         if (!t) continue
         var add = function (type, en) { blocks.push({ id: 'b' + (++seq), page: i, type: type, en: en }) }
         if (/^\d{1,2}\s*\/\s*\d{1,2}$/.test(t) || /^\d{4}$/.test(t)) { add('meta', t); continue }
-        var codeish = t.length < 100 && (/^[\w.\[\]]+\s*=\s*[^=]/.test(t) || /\b(?:print|input|len|range|enumerate|def|return)\s*\(/.test(t) || /#\s*\w+/.test(t))
+        // 页脚（如 "python · 05"）、纯 True/False 的表格行
+        if (/^[A-Za-z][A-Za-z .]{0,20}[·•]\s*\d{1,3}$/.test(t)) { add('meta', t); continue }
+        if (/^(True|False)(\s+(True|False))+$/.test(t)) { add('code', t); continue }
+        var codeish = t.length < 120 && (
+          /^[\w.\[\]]+\s*=\s*[^=]/.test(t) ||
+          /\b(?:print|input|len|range|enumerate|type|def|return)\s*\(/.test(t) ||
+          /#\s*\S/.test(t) ||
+          /\b[A-Za-z]*Error\b|Traceback/.test(t) ||
+          /^\s*(?:\/\/|\*\*)\s/.test(t) ||
+          /^[\w ]+\s\/\/\s|\s\*\*\s/.test(t) ||
+          /:=/.test(t) ||
+          /(True|False)(\s+(True|False)){2,}/.test(t) ||
+          /^[A-Za-z][A-Za-z ]{0,24}:\s*\d+\s*$/.test(t)
+        )
         if (rows[r].mono || /^\s{2,}\S/.test(rawLine) || CODE_LINE.test(t) || codeish) { add('code', rawLine.replace(/\s+$/, '')); continue }
         if (t.length <= 60 && /^[A-Z0-9][A-Za-z0-9\s\-_:.,()]*$/.test(t) && !/[.!?]$/.test(t)) { add('heading', t); continue }
         add('para', t)

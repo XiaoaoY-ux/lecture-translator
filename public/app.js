@@ -900,6 +900,8 @@
     var box = $('#saved-list')
     if (!box) return
     var list = loadSaved()
+    var clearBtn = $('#btn-clear-saved')
+    if (clearBtn) clearBtn.classList.toggle('hidden', !list.length)
     if (!list.length) { box.innerHTML = '<p class="side-empty">还没保存复习包</p>'; return }
     box.innerHTML = ''
     list.slice(0, 12).forEach(function (r) {
@@ -928,6 +930,15 @@
       box.appendChild(row)
     })
   }
+
+  $('#btn-clear-saved').addEventListener('click', function () {
+    var list = loadSaved()
+    if (!list.length) { setStatus('本机没有可清空的复习包。'); return }
+    if (!confirm('清空本机保存的全部复习包（' + list.length + ' 份）？此操作不可撤销。')) return
+    writeSaved([])
+    renderSaved()
+    setStatus('已清空本机复习包（共 ' + list.length + ' 份）。课件本身没存过，不受影响。')
+  })
 
   function openSaved(rec) {
     if (!rec || !rec.review) return

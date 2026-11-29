@@ -447,3 +447,10 @@ table.wordtable td:first-child { font-family: var(--mono); white-space: nowrap; 
 .saved-item:hover { color: #fff; background: rgba(255,255,255,.05); }
 .saved-del { border: 0; background: none; cursor: pointer; color: var(--side-ink-2); font-size: 14px; padding: 2px 6px; border-radius: 5px; }
 .saved-del:hover { color: #fff; background: rgba(255,255,255,.08); }
+
+.side-group-row { display: flex; align-items: center; justify-content: space-between; margin: 18px 0 6px; }
+.side-group-row .side-group { margin: 0; }
+.side-clear { border: 0; background: none; cursor: pointer; font: 10.5px/1.6 var(--mono); letter-spacing: .06em; color: var(--side-ink-2); padding: 0 2px; }
+.side-clear:hover { color: #ffb4a8; }
+.saved-del { opacity: .55; }
+.saved-del:hover { opacity: 1; color: #ffb4a8; }

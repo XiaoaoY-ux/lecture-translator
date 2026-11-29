@@ -246,6 +246,7 @@
       $('#file-hint').textContent = file.name + ' · ' + blocks.length + ' 个内容块 / ' + pageCount + ' 页 · ' + translatable + ' 块待译 · ' + codeBlocks + ' 个代码块原样保留'
       $('#btn-generate').disabled = false
       resetStats()
+      $('#btn-export').classList.remove('hidden')
       setStats({ pages: pageCount, blocks: translatable })
       setCardStatus('idle', '待生成')
       setStatus('解析完成：' + pageCount + ' 页、' + translatable + ' 块待译、' + codeBlocks + ' 个代码块原样保留。点「生成双语课件」开始翻译。')
@@ -647,7 +648,7 @@
     } else if (state.built) {
       html = TB.buildExportHtml(state.built.doc, state.data.blocks, { failedPages: state.data.failedPages })
     } else {
-      setStatus('PDF 课件暂不支持导出双语 HTML。', true)
+      setStatus('这条是本机纯文本记录，没有原始课件文件，无法导出。想导出的话，点上面的「导入英文课件」重新选那份 HTML，生成一次即可（有缓存，几秒）。', true)
       return
     }
     download(new Blob([html], { type: 'text/html;charset=utf-8' }), name)
@@ -1016,6 +1017,8 @@
 
   function openPack(payload, lesson) {
     state.kind = 'text'
+    state.rawHtml = ''
+    $('#btn-export').classList.add('hidden')
     state.data = payload
     state.blocks = payload.blocks || []
     state.pageCount = payload.pageCount || 1
@@ -1039,7 +1042,7 @@
     $('#rview-review').classList.add('hidden')
     state.currentPage = 1
     renderAll()
-    setStatus('已打开本机记录：只保留文本对照，原版版式请重新导入源课件。')
+    setStatus('已打开本机记录：只有文本对照（没存原始 HTML），所以既没有动态版也不能导出。要看动态版/导出，请重新导入那份源文件，生成一次即可。')
   }
 
   $('#overview-body').addEventListener('click', function (e) {

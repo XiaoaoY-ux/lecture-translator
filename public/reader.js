@@ -397,7 +397,7 @@
       if (obs) obs.disconnect()
       try {
         ensureUI()
-        if (LANG === 'zh') apply()
+        apply()
       } finally {
         if (obs) obs.observe(document.body, { childList: true, subtree: true })
         busy = false

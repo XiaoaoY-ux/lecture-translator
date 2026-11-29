@@ -395,3 +395,10 @@ table.wordtable td:first-child { font-family: var(--mono); white-space: nowrap; 
   .reader-stage.is-text { padding: 18px 16px; }
   .pager { margin-left: 0; }
 }
+
+/* 实时阅读器（原版交互）：课件自带缩略图与翻页，隐藏自己那套 */
+.card.is-live .pager,
+.card.is-live #btn-toc,
+.card.is-live #toc { display: none !important; }
+.reader-frame.is-live { width: 100%; height: 68vh; min-height: 420px; }
+.card.is-live .reader-stage.is-frame { overflow: hidden; }

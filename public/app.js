@@ -227,7 +227,7 @@
         pageCount = built.pageCount
         pages = built.pages
         $('#reader-note').textContent = built.kind === 'bundle'
-          ? '已重建原版版式 · 术语保留英文 · 代码块不译'
+          ? '原版交互与缩略图已保留 · 用顶部按钮切中英文 · 术语保留英文'
           : '普通 HTML 课件 · 术语保留英文 · 代码块不译'
       }
       state.blocks = blocks
@@ -246,6 +246,7 @@
       $('#file-hint').textContent = file.name + ' · ' + blocks.length + ' 个内容块 / ' + pageCount + ' 页 · ' + translatable + ' 块待译 · ' + codeBlocks + ' 个代码块原样保留'
       $('#btn-generate').disabled = false
       resetStats()
+      $('#btn-mode').classList.remove('hidden')
       setStats({ pages: pageCount, blocks: translatable })
       setCardStatus('idle', '待生成')
       setStatus('解析完成：' + pageCount + ' 页、' + translatable + ' 块待译、' + codeBlocks + ' 个代码块原样保留。点「生成双语课件」开始翻译。')
@@ -403,6 +404,7 @@
       pw.classList.add('hidden')
     }
 
+    $('#result').classList.toggle('is-live', state.kind === 'html' && !!state.rawHtml)
     if (state.kind === 'pdf') mountPdfReader()
     else if (state.built) mountHtmlReader()
     else mountTextReader()
@@ -421,26 +423,44 @@
     if (state.frame) {
       try { URL.revokeObjectURL(state.frame.src) } catch (e) { /* ignore */ }
     }
-    var viewport = document.createElement('div')
-    viewport.className = 'reader-viewport'
     var frame = document.createElement('iframe')
-    frame.className = 'reader-frame'
-    frame.title = '双语课件'
+    frame.className = 'reader-frame is-live'
+    frame.title = '双语课件（保留原版交互）'
     frame.addEventListener('load', function () {
-      bindFrameHover(frame.contentDocument)
+      try {
+        var d = frame.contentDocument
+        if (d && d.head) {
+          var st = d.createElement('style')
+          st.textContent = '.tb-lang-btn{display:none!important}'
+          d.head.appendChild(st)
+        }
+      } catch (e) { /* ignore */ }
       applyReader()
-      updatePageUI()
     })
-    viewport.appendChild(frame)
-    stage.appendChild(viewport)
-    frame.src = URL.createObjectURL(new Blob([state.built.html], { type: 'text/html' }))
+    stage.appendChild(frame)
+    var html = ''
+    if (state.rawHtml && state.data) {
+      // 原文件 + 注入脚本：缩略图、翻页、演示交互都在，中文由脚本替换
+      html = TB.buildLive(state.rawHtml, state.data.blocks)
+    } else if (state.built) {
+      html = state.built.html
+    }
+    frame.src = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
     state.frame = frame
   }
 
   function applyReader() {
     var frame = state.frame
-    if (!frame || !frame.contentDocument) return
+    if (!frame) return
+    var win = frame.contentWindow
+    // 实时文档：调用它自己的语言开关（zh / en 原文）
+    if (win && win.__TB && typeof win.__TB.setLang === 'function') {
+      try { win.__TB.setLang(state.mode === 'original' ? 'en' : 'zh') } catch (e) { /* ignore */ }
+      return
+    }
+    // 兜底：没有运行时的普通 HTML 走静态注入
     var d = state.data
+    if (!frame.contentDocument) return
     TB.applyTranslations(frame.contentDocument, d ? d.blocks : [], {
       mode: state.mode,
       failedPages: d ? d.failedPages : [],
@@ -478,7 +498,7 @@
   }
 
   function updateModeButton() {
-    $('#btn-mode').textContent = state.mode === 'bilingual' ? '切到原版' : '切到双语'
+    $('#btn-mode').textContent = state.mode === 'bilingual' ? '切到英文' : '切到中文'
   }
 
   $('#btn-mode').addEventListener('click', function () {
@@ -1005,7 +1025,9 @@
     state.built = null
     state.frame = null
     state.mode = 'bilingual'
+    $('#result').classList.remove('is-live')
     updateModeButton()
+    $('#btn-mode').classList.add('hidden')
     if (lesson) {
       $('#lesson-input').value = lesson.name
       state.filename = lesson.source_name || '本机记录'

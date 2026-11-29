@@ -11,85 +11,23 @@
   var TB = window.TBReader
   var TR = TB.TRANSLATABLE
 
-  // ── 本机存档：IndexedDB 优先（能连整份 HTML 一起存），不支持时退回 localStorage ──
-  // 一份课件 HTML 约 4MB、JSON 约 40KB：IndexedDB 配额够，localStorage 只够存 JSON。
+  // ── 本机存档：没有账号系统，记录只存在这台电脑的浏览器里 ─────────────
+  // 一份双语课件 JSON 约 200–400KB，上限 4MB，超了就丢最旧的记录。
   var STORE_KEY = 'tb.packs.v1'
   var STORE_MAX = 4 * 1024 * 1024
-  var DB_NAME = 'tb-workbench'
-  var DB_STORE = 'packs'
-  var DB_MAX_RECORDS = 8
-  var hasIDB = false
-  try { hasIDB = typeof indexedDB !== 'undefined' && !!indexedDB.open } catch (e) { hasIDB = false }
 
-  function openDB() {
-    return new Promise(function (resolve, reject) {
-      var req = indexedDB.open(DB_NAME, 1)
-      req.onupgradeneeded = function () {
-        var db = req.result
-        if (!db.objectStoreNames.contains(DB_STORE)) db.createObjectStore(DB_STORE, { keyPath: 'id' })
-      }
-      req.onsuccess = function () { resolve(req.result) }
-      req.onerror = function () { reject(req.error) }
-    })
-  }
-
-  function idbRun(mode, fn) {
-    return openDB().then(function (db) {
-      return new Promise(function (resolve, reject) {
-        var tx = db.transaction(DB_STORE, mode)
-        var out = fn(tx.objectStore(DB_STORE))
-        tx.oncomplete = function () { db.close(); resolve(out) }
-        tx.onerror = function () { db.close(); reject(tx.error) }
-      })
-    })
-  }
-
-  function loadStoreLS() {
+  function loadStore() {
     try {
       var raw = localStorage.getItem(STORE_KEY)
       var list = raw ? JSON.parse(raw) : []
       return Array.isArray(list) ? list : []
     } catch (e) { return [] }
   }
-  function writeStoreLS(list) {
+  function writeStore(list) {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(list)); return true } catch (e) { return false }
   }
-
-  // 统一读取，按保存时间倒序
-  async function storeList() {
-    var rows = []
-    if (hasIDB) {
-      try { rows = (await idbRun('readonly', function (st) { return st.getAll() })) || [] } catch (e) { rows = [] }
-    }
-    if (!rows.length) rows = loadStoreLS()
-    rows.sort(function (a, b) { return String(b.savedAt || '').localeCompare(String(a.savedAt || '')) })
-    return rows
-  }
-
-  async function storePut(rec) {
-    if (hasIDB) {
-      try {
-        await idbRun('readwrite', function (st) { st.put(rec) })
-        var all = (await idbRun('readonly', function (st) { return st.getAll() })) || []
-        all.sort(function (a, b) { return String(b.savedAt || '').localeCompare(String(a.savedAt || '')) })
-        if (all.length > DB_MAX_RECORDS) {
-          var drop = all.slice(DB_MAX_RECORDS)
-          await idbRun('readwrite', function (st) { drop.forEach(function (d) { st.delete(d.id) }) })
-        }
-        return true
-      } catch (e) { /* 配额或隐私模式：退回 localStorage */ }
-    }
-    var list = loadStoreLS().filter(function (x) { return x.id !== rec.id })
-    list.unshift(rec)
-    while (list.length > 1 && JSON.stringify(list).length > STORE_MAX) list.pop()
-    return writeStoreLS(list)
-  }
-
-  async function storeClear() {
-    if (hasIDB) {
-      try { await idbRun('readwrite', function (st) { st.clear() }) } catch (e) { /* ignore */ }
-    }
-    try { localStorage.removeItem(STORE_KEY) } catch (e) { /* ignore */ }
+  function storeSize(list) {
+    try { return JSON.stringify(list).length } catch (e) { return 0 }
   }
 
   var state = {
@@ -193,10 +131,10 @@
     }
   }
 
-  async function loadRecents() {
+  function loadRecents() {
     var box = $('#recent-list')
     if (!box) return
-    var rows = (await storeList()).slice(0, 4)
+    var rows = loadStore().slice(0, 4)
     if (!rows.length) { box.innerHTML = '<p class="side-empty">还没有保存的课件</p>'; return }
     box.innerHTML = ''
     rows.forEach(function (r) {
@@ -204,7 +142,7 @@
       b.type = 'button'
       b.className = 'recent-item'
       b.textContent = r.lesson
-      b.title = r.course + ' / ' + r.lesson + (r.rawHtml ? '（含原版版式）' : '（仅文字）')
+      b.title = r.course + ' / ' + r.lesson
       b.addEventListener('click', function () { openRecent(r) })
       box.appendChild(b)
     })
@@ -215,26 +153,6 @@
     $$('.navlink').forEach(function (x) { x.classList.toggle('is-active', x.dataset.view === 'workbench') })
     $('#view-workbench').classList.remove('hidden')
     $('#view-overview').classList.add('hidden')
-    if (rec.rawHtml) {
-      // 存档里有整份 HTML：还原成可交互的原版课件（缩略图、演示、中英切换都在）
-      state.kind = 'html'
-      state.rawHtml = rec.rawHtml
-      state.built = null
-      state.data = rec.data
-      state.blocks = rec.data.blocks || []
-      state.pageCount = rec.data.pageCount || 1
-      state.pages = []
-      for (var i = 1; i <= state.pageCount; i++) {
-        state.pages.push({ page: i, label: (rec.data.pageLabels || [])[i - 1] || '', anchor: 'tb-page-' + i })
-      }
-      state.filename = rec.filename || '本机记录'
-      state.currentPage = 1
-      if (!$('#lesson-input').value.trim()) $('#lesson-input').value = rec.lesson
-      $('#btn-generate').disabled = false
-      renderAll()
-      setStatus('已从本机打开：原版交互与缩略图都在，用课件右上角「中 → EN」切中英文。')
-      return
-    }
     openPack(rec.data, { name: rec.lesson, source_name: rec.filename || '本机记录' })
   }
 
@@ -446,10 +364,10 @@
       var cached = j.cached ? ' · 命中缓存' : ''
       var base = '生成完成：' + d.pageCount + ' 页、已译 ' + tr + '/' + tt + ' 块' + bad + cached
       try {
-        await savePack()
-        await loadRecents()
-        await loadCourses()
-        setStatus(base + ' · 已存到本机（含原版 HTML）')
+        savePack()
+        loadRecents()
+        loadCourses()
+        setStatus(base + ' · 已存到本机')
       } catch (e) {
         setStatus(base + '；本机保存失败：' + e.message, true)
       }
@@ -487,7 +405,7 @@
 
     $('#result').classList.toggle('is-live', state.kind === 'html' && !!state.rawHtml)
     if (state.kind === 'pdf') mountPdfReader()
-    else if (state.built || state.rawHtml) mountHtmlReader()
+    else if (state.built) mountHtmlReader()
     else mountTextReader()
 
     renderReview()
@@ -983,44 +901,44 @@
   }
 
   // ── 本机保存与考前总览 ───────────────────────────────────────────
-  async function savePack() {
+  function savePack() {
     if (!state.data) throw new Error('还没有生成结果')
     var courseName = $('#course-input').value.trim() || '未命名课程'
     var lessonName = $('#lesson-input').value.trim() || state.filename
-    var all = await storeList()
-    var same = all.filter(function (x) { return x.course === courseName && x.lesson === lessonName })[0]
-    var rec = {
-      id: same ? same.id : 'p' + Date.now(),
+    var list = loadStore().filter(function (x) {
+      return !(x.course === courseName && x.lesson === lessonName)
+    })
+    list.unshift({
+      id: 'p' + Date.now(),
       course: courseName,
       lesson: lessonName,
       filename: state.filename,
       savedAt: new Date().toISOString(),
-      kind: state.rawHtml ? 'html' : 'text',
-      rawHtml: state.rawHtml || '',
       data: state.data,
-    }
-    var ok = await storePut(rec)
-    if (!ok) throw new Error('浏览器存储空间不足，请在「考前总览」里清空记录后重试')
+    })
+    while (list.length > 1 && storeSize(list) > STORE_MAX) list.pop()
+    while (list.length > 1 && !writeStore(list)) list.pop()
+    if (!writeStore(list)) throw new Error('浏览器存储空间不足，请在「考前总览」里清空记录后重试')
     return { courseName: courseName, lessonName: lessonName }
   }
 
-  $('#btn-save').addEventListener('click', async function () {
+  $('#btn-save').addEventListener('click', function () {
     if (!state.data) return
     try {
-      var info = await savePack()
-      await loadRecents()
-      await loadCourses()
-      setStatus('已保存到本机：' + info.courseName + ' / ' + info.lessonName + '（含原版 HTML，换设备不同步）')
+      var info = savePack()
+      loadRecents()
+      loadCourses()
+      setStatus('已保存到本机：' + info.courseName + ' / ' + info.lessonName + '（换设备不同步）')
     } catch (e) {
       setStatus('保存失败：' + e.message, true)
     }
   })
 
-  async function loadCourses() {
+  function loadCourses() {
     var sel = $('#course-select')
     if (!sel) return
     var seen = []
-    ;(await storeList()).forEach(function (r) { if (seen.indexOf(r.course) < 0) seen.push(r.course) })
+    loadStore().forEach(function (r) { if (seen.indexOf(r.course) < 0) seen.push(r.course) })
     sel.innerHTML = '<option value="">— 请选择课程 —</option>'
     seen.forEach(function (c) {
       var o = document.createElement('option')
@@ -1037,9 +955,9 @@
     if (e.target.value) renderOverview(e.target.value)
   })
 
-  async function renderOverview(courseName) {
+  function renderOverview(courseName) {
     var body = $('#overview-body')
-    var packs = (await storeList()).filter(function (r) { return r.course === courseName })
+    var packs = loadStore().filter(function (r) { return r.course === courseName })
     packs.sort(function (a, b) { return String(a.savedAt).localeCompare(String(b.savedAt)) })
     var map = new Map()
     var pointCount = 0
@@ -1083,12 +1001,12 @@
         : '<p class="detail-placeholder">这门课还没有词卡。</p>')
   }
 
-  $('#btn-clear-store').addEventListener('click', async function () {
-    if (!(await storeList()).length) { setStatus('本机没有记录。'); return }
+  $('#btn-clear-store').addEventListener('click', function () {
+    if (!loadStore().length) { setStatus('本机没有记录。'); return }
     if (!confirm('清空本机保存的所有课件记录？此操作不可撤销。')) return
-    await storeClear()
-    await loadRecents()
-    await loadCourses()
+    writeStore([])
+    loadRecents()
+    loadCourses()
     state.overviewWords = []
     state.overviewPacks = []
     $('#overview-body').innerHTML = '<p class="detail-placeholder">已清空。生成新的双语课件会重新记录。</p>'
@@ -1143,10 +1061,10 @@
   })
 
   // ── 启动 ─────────────────────────────────────────────────────────
-  async function startup() {
+  function startup() {
     pingEngine()
-    await loadRecents()
-    await loadCourses()
+    loadRecents()
+    loadCourses()
   }
 
   startup()

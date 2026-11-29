@@ -627,7 +627,7 @@
       return
     }
     download(new Blob([html], { type: 'text/html;charset=utf-8' }), name)
-    setStatus('已导出：' + name + '（保留原版交互与缩略图，中文在右侧「中 / EN」面板里）')
+    setStatus('已导出：' + name + '（保留原版交互与缩略图；默认中文，点右上角「中 → EN」可切回英文原文）')
   })
 
   function download(blob, name) {

@@ -600,8 +600,19 @@
 
   function gotoPage(n) {
     n = Math.max(1, Math.min(state.pageCount || 1, n))
-    var top = pageTop(n)
-    window.scrollTo({ top: Math.max(0, top - 104), behavior: 'smooth' })
+    var el = null
+    if (state.kind === 'pdf') el = document.getElementById('pdf-page-' + n)
+    else if (state.kind === 'text') el = document.getElementById('text-page-' + n)
+    if (el) {
+      // 浏览器自己找滚动容器：普通模式滚窗口，全屏滚卡片内部
+      try {
+        el.scrollIntoView({ block: 'start', behavior: 'smooth' })
+      } catch (e) {
+        window.scrollTo({ top: Math.max(0, pageTop(n) - 104), behavior: 'smooth' })
+      }
+    } else {
+      window.scrollTo({ top: Math.max(0, pageTop(n) - 104), behavior: 'smooth' })
+    }
     state.currentPage = n
     updatePageUI()
   }

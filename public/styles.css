@@ -518,3 +518,10 @@ table.wordtable td:first-child { font-family: var(--mono); white-space: nowrap; 
 
 /* PDF：只剩页面图，占满整行 */
 .reader-stage.is-pdf .pdf-page { grid-template-columns: 1fr; }
+
+/* PDF：图下字幕（方案 A） */
+.reader-stage.is-pdf .pdf-page { display: block; margin: 0 0 30px; padding-bottom: 24px; border-bottom: 1px solid var(--line-2); }
+.reader-stage.is-pdf .pdf-canvas { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.pdf-caption { margin-top: 14px; padding: 0 4px; }
+.pdf-caption.hidden { display: none; }
+.pdf-cap { margin: 0 0 10px; padding-left: 12px; border-left: 2px solid rgba(99,102,241,.45); font-size: 13.5px; line-height: 1.8; color: var(--ink); }

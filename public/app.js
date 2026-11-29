@@ -613,6 +613,8 @@
 
   document.addEventListener('keydown', function (e) {
     if (e.target && /input|textarea|select/i.test(e.target.tagName)) return
+    // 实时阅读器里翻页由课件自己处理（点进课件后按方向键），外层不要再抢
+    if (state.kind === 'html' && state.rawHtml) return
     if (e.key === 'ArrowLeft') gotoPage((state.currentPage || 1) - 1)
     if (e.key === 'ArrowRight') gotoPage((state.currentPage || 1) + 1)
   })
@@ -637,6 +639,27 @@
   }
 
   // ── 导出 ─────────────────────────────────────────────────────────
+  // ── 全屏：把整张卡片（含工具条）放大到整个屏幕，课件自带缩略图跟着变大 ──
+  $('#btn-fullscreen').addEventListener('click', function () {
+    var card = $('#result')
+    if (!card) return
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(function () {})
+      return
+    }
+    var req = card.requestFullscreen || card.webkitRequestFullscreen
+    if (!req) { setStatus('这个浏览器不支持全屏，可以按 F11。', true); return }
+    var p = req.call(card)
+    if (p && p.catch) p.catch(function () { setStatus('浏览器拒绝了全屏请求，可以按 F11。', true) })
+  })
+
+  document.addEventListener('fullscreenchange', function () {
+    var on = !!document.fullscreenElement
+    var btn = $('#btn-fullscreen')
+    if (btn) btn.textContent = on ? '退出全屏' : '全屏'
+    if (on && state.frame) setTimeout(function () { if (state.kind === 'html') applyReader() }, 120)
+  })
+
   $('#btn-export').addEventListener('click', function () {
     if (!state.data) { setStatus('先生成一份双语课件再导出。', true); return }
     var html, name = (state.filename || 'lecture').replace(/\.(html?|pdf)$/i, '') + '.bilingual.html'

@@ -37,9 +37,7 @@
         <span class="crumb-sep">/</span>
         <b>双语翻译</b>
         <span class="crumb-right">
-          <span id="account-label">未登录</span>
-          <button id="btn-login" class="linkbtn" type="button">登录同步</button>
-          <button id="btn-signout" class="linkbtn hidden" type="button">退出</button>
+          <span id="store-hint">本机存储 · 无需登录</span>
         </span>
       </div>
 
@@ -88,7 +86,7 @@
             <span class="card-tools">
               <button id="btn-mode" class="pill" type="button">切到原版</button>
               <button id="btn-export" class="pill" type="button">导出双语 HTML</button>
-              <button id="btn-save" class="pill hidden" type="button">保存到我的课程</button>
+              <button id="btn-save" class="pill" type="button">保存到本机</button>
               <button id="btn-toc" class="pill" type="button">页目录</button>
             </span>
             <span class="pager">
@@ -135,9 +133,12 @@
         <div class="overview-head">
           <div>
             <h2>考前总览</h2>
-            <p class="hint">按课程汇总一学期的重点与词卡；点任一课次可打开当次的中文对照（云端存档只保留文本，原版版式请重新导入源课件）。</p>
+            <p class="hint">按课程汇总本机保存的重点与词卡；点任一课次可打开当次记录（记录只存在这台电脑的浏览器里，换设备需重新导入课件）。</p>
           </div>
-          <button id="btn-export-csv" class="pill" type="button" disabled>导出词表 CSV</button>
+          <div class="overview-actions">
+            <button id="btn-export-csv" class="pill" type="button" disabled>导出词表 CSV</button>
+            <button id="btn-clear-store" class="pill" type="button">清空本机记录</button>
+          </div>
         </div>
         <label class="field overview-select"><span>选择课程</span><select id="course-select"><option value="">— 请先选择 —</option></select></label>
         <div id="overview-body" class="overview-body"><p class="detail-placeholder">登录后，选择一门课程即可看到汇总结果。</p></div>
@@ -145,35 +146,9 @@
     </main>
   </div>
 
-  <div id="auth-view" class="sheet hidden">
-    <div class="sheet-card">
-      <h2>登录以同步课件</h2>
-      <p class="hint">登录后，双语课件与复习包按账号存云端，手机和电脑打开同一网址即可同步。不登录也能生成，只是不保存。</p>
-      <div class="auth-tabs">
-        <button class="auth-tab is-active" data-mode="login" type="button">登录</button>
-        <button class="auth-tab" data-mode="signup" type="button">注册</button>
-      </div>
-      <label class="field"><span>邮箱</span><input id="auth-email" type="email" autocomplete="email" placeholder="you@example.com"></label>
-      <label class="field"><span>密码</span><input id="auth-password" type="password" autocomplete="current-password" placeholder="至少 6 位"></label>
-      <div id="otp-field" class="field hidden">
-        <span>邮箱验证码</span>
-        <div class="otp-row">
-          <input id="auth-code" type="text" inputmode="numeric" placeholder="6 位验证码">
-          <button id="btn-send-code" class="pill" type="button">获取验证码</button>
-        </div>
-      </div>
-      <button id="btn-auth-submit" class="cta btn-block" type="button">登录</button>
-      <button id="btn-guest" class="pill btn-block" type="button">先不登录，仅体验生成</button>
-      <p id="auth-error" class="auth-error"></p>
-    </div>
-  </div>
-
   <div id="tb-tip" class="tb-tip hidden"></div>
 
   <script src="/vendor/pdf.min.js"></script>
-  <script src="/cloud-config.js"></script>
-  <!-- 云 SDK 已本地化到 vendor，离线/录屏时不依赖外部 CDN；加载失败也不影响解析与生成 -->
-  <script src="/vendor/workbuddy-cloud-sdk.js"></script>
   <script src="/reader.js"></script>
   <script src="/app.js"></script>
 </body>

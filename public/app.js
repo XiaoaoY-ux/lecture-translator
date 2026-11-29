@@ -11,21 +11,23 @@
   var TB = window.TBReader
   var TR = TB.TRANSLATABLE
 
-  // ── 云服务：只用一个 client，配置全部来自 publicConfig ──────────────
-  var cfg = window.__WB_PUBLIC_CONFIG__
-  var cloud = null
-  var cloudReady = false
-  if (cfg && cfg.endpoint && cfg.publishableKey && window.WorkBuddyCloud) {
+  // ── 本机存档：没有账号系统，记录只存在这台电脑的浏览器里 ─────────────
+  // 一份双语课件 JSON 约 200–400KB，上限 4MB，超了就丢最旧的记录。
+  var STORE_KEY = 'tb.packs.v1'
+  var STORE_MAX = 4 * 1024 * 1024
+
+  function loadStore() {
     try {
-      cloud = window.WorkBuddyCloud.createWorkBuddyCloud({
-        endpoint: cfg.endpoint,
-        oauthRelayBaseUrl: cfg.oauthRelayBaseUrl,
-        publishableKey: cfg.publishableKey,
-      })
-      cloudReady = true
-    } catch (e) {
-      console.warn('[cloud] init failed:', e && e.message)
-    }
+      var raw = localStorage.getItem(STORE_KEY)
+      var list = raw ? JSON.parse(raw) : []
+      return Array.isArray(list) ? list : []
+    } catch (e) { return [] }
+  }
+  function writeStore(list) {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(list)); return true } catch (e) { return false }
+  }
+  function storeSize(list) {
+    try { return JSON.stringify(list).length } catch (e) { return 0 }
   }
 
   var state = {
@@ -41,10 +43,6 @@
     data: null,
     currentPage: 1,
     pdf: null,
-    session: null,
-    guest: false,
-    authMode: 'login',
-    pendingOtp: null,
     overviewWords: [],
     overviewPacks: [],
   }
@@ -88,12 +86,7 @@
     if (isError) b.classList.add('err')
     b.textContent = msg
   }
-  function setAccount(signedIn) {
-    $('#account-label').textContent = signedIn ? '已登录' : '未登录'
-    $('#btn-login').classList.toggle('hidden', signedIn)
-    $('#btn-signout').classList.toggle('hidden', !signedIn)
-    $('#btn-save').classList.toggle('hidden', !signedIn)
-  }
+
 
   // ── 指标行 / 卡片状态 / 引擎状态 / 最近记录 ──────────────────────
   function setStatEl(sel, text) {
@@ -134,41 +127,29 @@
     }
   }
 
-  async function loadRecents() {
+  function loadRecents() {
     var box = $('#recent-list')
     if (!box) return
-    if (!cloudReady || !state.session) { box.innerHTML = '<p class="side-empty">登录后显示最近记录</p>'; return }
-    try {
-      var r = await db().from('lessons').select('id,name,created_at').order('created_at', { ascending: false })
-      var rows = (r.data || []).slice(0, 4)
-      if (!rows.length) { box.innerHTML = '<p class="side-empty">还没有保存过课件</p>'; return }
-      box.innerHTML = ''
-      rows.forEach(function (l) {
-        var b = document.createElement('button')
-        b.type = 'button'
-        b.className = 'recent-item'
-        b.textContent = l.name
-        b.title = l.name
-        b.addEventListener('click', function () { openRecent(l) })
-        box.appendChild(b)
-      })
-    } catch (e) {
-      box.innerHTML = '<p class="side-empty">读取失败</p>'
-    }
+    var rows = loadStore().slice(0, 4)
+    if (!rows.length) { box.innerHTML = '<p class="side-empty">还没有保存的课件</p>'; return }
+    box.innerHTML = ''
+    rows.forEach(function (r) {
+      var b = document.createElement('button')
+      b.type = 'button'
+      b.className = 'recent-item'
+      b.textContent = r.lesson
+      b.title = r.course + ' / ' + r.lesson
+      b.addEventListener('click', function () { openRecent(r) })
+      box.appendChild(b)
+    })
   }
 
-  async function openRecent(lesson) {
-    try {
-      var r = await db().from('review_packs').select('payload').eq('lesson_id', lesson.id)
-      var p = r.data && r.data[0] && r.data[0].payload
-      if (!p) { setStatus('这条记录没有存档内容。', true); return }
-      $$('.navlink').forEach(function (x) { x.classList.toggle('is-active', x.dataset.view === 'workbench') })
-      $('#view-workbench').classList.remove('hidden')
-      $('#view-overview').classList.add('hidden')
-      openPack(p, { name: lesson.name, source_name: '云端记录' })
-    } catch (e) {
-      setStatus('打开记录失败：' + e.message, true)
-    }
+  function openRecent(rec) {
+    if (!rec || !rec.data) { setStatus('这条记录没有存档内容。', true); return }
+    $$('.navlink').forEach(function (x) { x.classList.toggle('is-active', x.dataset.view === 'workbench') })
+    $('#view-workbench').classList.remove('hidden')
+    $('#view-overview').classList.add('hidden')
+    openPack(rec.data, { name: rec.lesson, source_name: rec.filename || '本机记录' })
   }
 
   // ── 视图切换 ─────────────────────────────────────────────────────
@@ -192,97 +173,6 @@
       if (v === 'reader' && state.kind === 'html' && state.frame) layoutReader()
     })
   })
-
-  // ── 认证 ─────────────────────────────────────────────────────────
-  function showAuth() { $('#auth-view').classList.remove('hidden') }
-  function hideAuth() { $('#auth-view').classList.add('hidden') }
-  function showAuthError(msg) { $('#auth-error').textContent = msg }
-
-  $('#btn-login').addEventListener('click', function () { showAuthError(''); showAuth() })
-  $('#auth-view').addEventListener('click', function (e) { if (e.target === $('#auth-view')) hideAuth() })
-
-  $$('.auth-tab').forEach(function (t) {
-    t.addEventListener('click', function () {
-      state.authMode = t.dataset.mode
-      $$('.auth-tab').forEach(function (x) { x.classList.toggle('is-active', x === t) })
-      $('#otp-field').classList.toggle('hidden', state.authMode !== 'signup')
-      $('#auth-password').setAttribute('autocomplete', state.authMode === 'signup' ? 'new-password' : 'current-password')
-      $('#btn-auth-submit').textContent = state.authMode === 'signup' ? '注册并登录' : '登录'
-      showAuthError('')
-    })
-  })
-
-  $('#btn-send-code').addEventListener('click', async function () {
-    var email = $('#auth-email').value.trim()
-    if (!email) return showAuthError('请先填写邮箱')
-    var btn = $('#btn-send-code')
-    btn.disabled = true
-    var sent = await cloud.auth.sendOtp({ email })
-    btn.disabled = false
-    if (sent.error) return showAuthError(sent.error.message || '验证码发送失败')
-    state.pendingOtp = { email: email, verificationId: sent.data.verificationId, isExistingUser: sent.data.isExistingUser }
-    showAuthError('验证码已发送，请查收邮箱后填写。')
-  })
-
-  $('#btn-auth-submit').addEventListener('click', async function () {
-    var email = $('#auth-email').value.trim()
-    var password = $('#auth-password').value
-    if (!email || !password) return showAuthError('请填写邮箱和密码')
-    showAuthError('')
-    var btn = $('#btn-auth-submit')
-    btn.disabled = true
-    try {
-      if (state.authMode === 'login') {
-        var r = await cloud.auth.signInWithPassword({ email: email, password: password })
-        if (r.error || !r.data) return showAuthError('邮箱或密码不正确')
-        await onSignedIn(r.data)
-      } else {
-        var pending = state.pendingOtp
-        var token = $('#auth-code').value.trim()
-        if (!pending || pending.email !== email) return showAuthError('请先为当前邮箱获取验证码')
-        if (!token) return showAuthError('请填写邮箱验证码')
-        var completed = await cloud.auth.verifyOtp({
-          email: pending.email,
-          verificationId: pending.verificationId,
-          isExistingUser: pending.isExistingUser,
-          token: token,
-          password: pending.isExistingUser ? undefined : password,
-        })
-        if (completed.error) return showAuthError(completed.error.message || '验证失败，请重试')
-        var s = await cloud.auth.getSession()
-        if (!s.data) return showAuthError('验证成功但未建立会话，请再登录一次')
-        await onSignedIn(s.data)
-      }
-    } catch (e) {
-      showAuthError(e.message || '操作失败，请重试')
-    } finally {
-      btn.disabled = false
-    }
-  })
-
-  $('#btn-guest').addEventListener('click', function () {
-    state.guest = true
-    hideAuth()
-    showBanner('游客模式：本次生成不会保存到课程，考前总览需要登录后使用。')
-  })
-
-  $('#btn-signout').addEventListener('click', async function () {
-    await cloud.auth.signOut()
-    state.session = null
-    state.guest = false
-    setAccount(false)
-    showAuth()
-  })
-
-  async function onSignedIn(session) {
-    state.session = session
-    state.guest = false
-    setAccount(true)
-    hideAuth()
-    $('#cloud-banner').classList.add('hidden')
-    await loadCourses()
-    await loadRecents()
-  }
 
   // ── 文件导入 ─────────────────────────────────────────────────────
   function guessLesson(name) {
@@ -446,16 +336,14 @@
       setCardStatus('ready', tt ? '就绪 · ' + tr + '/' + tt : '就绪')
       var bad = d.failedPages && d.failedPages.length ? '，' + d.failedPages.length + ' 页未完成' : ''
       var cached = j.cached ? ' · 命中缓存' : ''
-      var saved = cloudReady && state.session ? ' · 正在保存到课程…' : ''
-      setStatus('生成完成：' + d.pageCount + ' 页、已译 ' + tr + '/' + tt + ' 块' + bad + cached + saved)
-      if (cloudReady && state.session) {
-        try {
-          var info = await savePack()
-          setStatus('生成完成并已保存到「' + info.courseName + ' / ' + info.lessonName + '」：' + d.pageCount + ' 页、已译 ' + tr + '/' + tt + ' 块' + bad + cached)
-          loadRecents()
-        } catch (e) {
-          setStatus('生成完成，但保存失败：' + e.message + '。你仍可使用本次结果。', true)
-        }
+      var base = '生成完成：' + d.pageCount + ' 页、已译 ' + tr + '/' + tt + ' 块' + bad + cached
+      try {
+        savePack()
+        loadRecents()
+        loadCourses()
+        setStatus(base + ' · 已存到本机')
+      } catch (e) {
+        setStatus(base + '；本机保存失败：' + e.message, true)
       }
     } catch (e) {
       stopElapsed()
@@ -956,128 +844,97 @@
       '<div class="linked-points">' + (linkedPoints.map(function (x) { return '· ' + esc(x.p.zh) }).join('<br>') || '—') + '</div>'
   }
 
-  // ── 云端保存与考前总览 ───────────────────────────────────────────
-  function db() { return cloud.database }
-
-  async function savePack() {
-    var s = await cloud.auth.getSession()
-    if (!s.data) throw new Error('尚未登录')
+  // ── 本机保存与考前总览 ───────────────────────────────────────────
+  function savePack() {
+    if (!state.data) throw new Error('还没有生成结果')
     var courseName = $('#course-input').value.trim() || '未命名课程'
     var lessonName = $('#lesson-input').value.trim() || state.filename
-
-    var cs = await db().from('courses').select('id').eq('name', courseName)
-    if (cs.error) throw cs.error
-    var courseId = cs.data && cs.data[0] && cs.data[0].id
-    if (!courseId) {
-      var rc = await db().from('courses').insert({ name: courseName }).select()
-      if (rc.error) throw rc.error
-      courseId = rc.data && rc.data[0] && rc.data[0].id
-    }
-    if (!courseId) throw new Error('课程创建失败')
-
-    var ls = await db().from('lessons').select('id').eq('course_id', courseId).eq('name', lessonName)
-    if (ls.error) throw ls.error
-    var lessonId = ls.data && ls.data[0] && ls.data[0].id
-    if (!lessonId) {
-      var rl = await db().from('lessons').insert({ course_id: courseId, name: lessonName, source_name: state.filename }).select()
-      if (rl.error) throw rl.error
-      lessonId = rl.data && rl.data[0] && rl.data[0].id
-    }
-    if (!lessonId) throw new Error('课次创建失败')
-
-    var ps = await db().from('review_packs').select('id').eq('lesson_id', lessonId)
-    if (ps.error) throw ps.error
-    if (ps.data && ps.data.length) {
-      var u = await db().from('review_packs').update({ payload: state.data }).eq('id', ps.data[0].id).select()
-      if (u.error) throw u.error
-      if (!u.data || u.data.length === 0) throw new Error('无权更新该记录')
-    } else {
-      var ins = await db().from('review_packs').insert({ lesson_id: lessonId, payload: state.data })
-      if (ins.error) throw ins.error
-    }
+    var list = loadStore().filter(function (x) {
+      return !(x.course === courseName && x.lesson === lessonName)
+    })
+    list.unshift({
+      id: 'p' + Date.now(),
+      course: courseName,
+      lesson: lessonName,
+      filename: state.filename,
+      savedAt: new Date().toISOString(),
+      data: state.data,
+    })
+    while (list.length > 1 && storeSize(list) > STORE_MAX) list.pop()
+    while (list.length > 1 && !writeStore(list)) list.pop()
+    if (!writeStore(list)) throw new Error('浏览器存储空间不足，请在「考前总览」里清空记录后重试')
     return { courseName: courseName, lessonName: lessonName }
   }
 
-  $('#btn-save').addEventListener('click', async function () {
+  $('#btn-save').addEventListener('click', function () {
     if (!state.data) return
     try {
-      var info = await savePack()
-      setStatus('已保存到「' + info.courseName + ' / ' + info.lessonName + '」。')
+      var info = savePack()
       loadRecents()
+      loadCourses()
+      setStatus('已保存到本机：' + info.courseName + ' / ' + info.lessonName + '（换设备不同步）')
     } catch (e) {
       setStatus('保存失败：' + e.message, true)
     }
   })
 
-  async function loadCourses() {
-    if (!cloudReady || !state.session) return
-    var r = await db().from('courses').select('id,name,created_at').order('created_at', { ascending: false })
-    if (r.error) { $('#overview-body').innerHTML = '<p class="detail-placeholder">读取课程失败：' + esc(r.error.message) + '</p>'; return }
+  function loadCourses() {
     var sel = $('#course-select')
+    if (!sel) return
+    var seen = []
+    loadStore().forEach(function (r) { if (seen.indexOf(r.course) < 0) seen.push(r.course) })
     sel.innerHTML = '<option value="">— 请选择课程 —</option>'
-    ;(r.data || []).forEach(function (c) {
+    seen.forEach(function (c) {
       var o = document.createElement('option')
-      o.value = c.id
-      o.textContent = c.name
+      o.value = c
+      o.textContent = c
       sel.appendChild(o)
     })
-    if (!(r.data || []).length) $('#overview-body').innerHTML = '<p class="detail-placeholder">还没有保存过课件。生成一份双语课件后会自动保存到课程。</p>'
+    if (!seen.length) {
+      $('#overview-body').innerHTML = '<p class="detail-placeholder">还没有保存的课件。生成一份双语课件后会自动存到本机。</p>'
+    }
   }
 
-  $('#course-select').addEventListener('change', function (e) { if (e.target.value) renderOverview(Number(e.target.value)) })
+  $('#course-select').addEventListener('change', function (e) {
+    if (e.target.value) renderOverview(e.target.value)
+  })
 
-  async function renderOverview(courseId) {
+  function renderOverview(courseName) {
     var body = $('#overview-body')
-    body.innerHTML = '<p class="detail-placeholder">正在汇总…</p>'
-    var le = await db().from('lessons').select('id,name,source_name,created_at').eq('course_id', courseId).order('created_at')
-    if (le.error) { body.innerHTML = '<p class="detail-placeholder">读取失败：' + esc(le.error.message) + '</p>'; return }
-    var lessons = le.data || []
-    var ids = lessons.map(function (l) { return l.id })
-    var packs = []
-    if (ids.length) {
-      var r = await db().from('review_packs').select('lesson_id,payload').in('lesson_id', ids)
-      if (r.error) { body.innerHTML = '<p class="detail-placeholder">读取失败：' + esc(r.error.message) + '</p>'; return }
-      packs = r.data || []
-    }
+    var packs = loadStore().filter(function (r) { return r.course === courseName })
+    packs.sort(function (a, b) { return String(a.savedAt).localeCompare(String(b.savedAt)) })
     var map = new Map()
-    var byLesson = new Map()
     var pointCount = 0
     var pageCount = 0
-    packs.forEach(function (p) {
-      var lesson = lessons.filter(function (l) { return l.id === p.lesson_id })[0]
-      var payload = p.payload || {}
-      var rv = payload.review || {}
-      byLesson.set(p.lesson_id, { payload: payload, lesson: lesson })
-      pageCount += payload.pageCount || 0
+    packs.forEach(function (r) {
+      var d = r.data || {}
+      var rv = d.review || {}
+      pageCount += d.pageCount || 0
       pointCount += (rv.key_points || []).length
       ;(rv.vocab || []).forEach(function (v) {
         var k = String(v.term || '').toLowerCase()
         if (!k) return
         if (!map.has(k)) map.set(k, { term: v.term, zh: v.zh || '', example: v.example || '', lessons: new Set() })
-        if (lesson) map.get(k).lessons.add(lesson.name)
+        map.get(k).lessons.add(r.lesson)
       })
     })
-    state.overviewPacks = lessons
-      .map(function (l) { return byLesson.has(l.id) ? { lesson: l, payload: byLesson.get(l.id).payload } : null })
-      .filter(Boolean)
-    state.overviewWords = Array.from(map.values())
-      .map(function (w) { return { term: w.term, zh: w.zh, example: w.example, lessons: Array.from(w.lessons) } })
-      .sort(function (a, b) { return String(a.term).localeCompare(String(b.term)) })
+    state.overviewPacks = packs.map(function (r) {
+      return { lesson: { id: r.id, name: r.lesson }, payload: r.data }
+    })
+    state.overviewWords = Array.from(map.values()).map(function (w) {
+      return { term: w.term, zh: w.zh, example: w.example, lessons: Array.from(w.lessons) }
+    }).sort(function (a, b) { return String(a.term).localeCompare(String(b.term)) })
     $('#btn-export-csv').disabled = state.overviewWords.length === 0
 
     var rows = state.overviewWords.map(function (w) {
       return '<tr><td>' + esc(w.term) + '</td><td>' + esc(w.zh) + '</td><td>' + esc(w.example) + '</td><td>' + esc(w.lessons.join('、') || '—') + '</td></tr>'
     }).join('')
-    var chips = lessons.map(function (l) {
-      var has = byLesson.has(l.id)
-      var pp = has ? (byLesson.get(l.id).payload.pageCount || 0) : 0
-      return '<button class="lesson-chip' + (has ? '' : ' is-off') + '" type="button" data-lesson="' + l.id + '"' + (has ? '' : ' disabled') + '>' +
-        esc(l.name) + (has ? ' · ' + pp + ' 页' : ' · 无内容') + '</button>'
+    var chips = packs.map(function (r) {
+      return '<button class="lesson-chip" type="button" data-lesson="' + esc(r.id) + '">' + esc(r.lesson) + ' · ' + (r.data.pageCount || 0) + ' 页</button>'
     }).join('')
-
     body.innerHTML =
       '<div class="stat-row">' +
-        '<div class="stat"><b>' + lessons.length + '</b><span>课次</span></div>' +
+        '<div class="stat"><b>' + packs.length + '</b><span>课次</span></div>' +
         '<div class="stat"><b>' + pageCount + '</b><span>累计页数</span></div>' +
         '<div class="stat"><b>' + pointCount + '</b><span>累计重点</span></div>' +
         '<div class="stat"><b>' + state.overviewWords.length + '</b><span>去重核心词</span></div>' +
@@ -1088,7 +945,19 @@
         : '<p class="detail-placeholder">这门课还没有词卡。</p>')
   }
 
-  // 从考前总览打开某一课次：云端存档只有文本，没有原版文档，按文本对照呈现。
+  $('#btn-clear-store').addEventListener('click', function () {
+    if (!loadStore().length) { setStatus('本机没有记录。'); return }
+    if (!confirm('清空本机保存的所有课件记录？此操作不可撤销。')) return
+    writeStore([])
+    loadRecents()
+    loadCourses()
+    state.overviewWords = []
+    state.overviewPacks = []
+    $('#overview-body').innerHTML = '<p class="detail-placeholder">已清空。生成新的双语课件会重新记录。</p>'
+    $('#btn-export-csv').disabled = true
+    setStatus('已清空本机记录。')
+  })
+
   function openPack(payload, lesson) {
     state.kind = 'text'
     state.data = payload
@@ -1104,7 +973,7 @@
     updateModeButton()
     if (lesson) {
       $('#lesson-input').value = lesson.name
-      state.filename = lesson.source_name || '云端记录'
+      state.filename = lesson.source_name || '本机记录'
     }
     $$('.navlink').forEach(function (x) { x.classList.toggle('is-active', x.dataset.view === 'workbench') })
     $('#view-workbench').classList.remove('hidden')
@@ -1114,14 +983,14 @@
     $('#rview-review').classList.add('hidden')
     state.currentPage = 1
     renderAll()
-    setStatus('已从云端存档打开：只保留文本对照，原版版式请重新导入源课件。')
+    setStatus('已打开本机记录：只保留文本对照，原版版式请重新导入源课件。')
   }
 
   $('#overview-body').addEventListener('click', function (e) {
     var chip = e.target.closest('.lesson-chip')
     if (!chip || chip.disabled) return
-    var id = Number(chip.dataset.lesson)
-    var hit = state.overviewPacks.filter(function (x) { return Number(x.lesson.id) === id })[0]
+    var id = String(chip.dataset.lesson)
+    var hit = state.overviewPacks.filter(function (x) { return String(x.lesson.id) === id })[0]
     if (!hit) return
     openPack(hit.payload, hit.lesson)
   })
@@ -1136,21 +1005,10 @@
   })
 
   // ── 启动 ─────────────────────────────────────────────────────────
-  async function startup() {
+  function startup() {
     pingEngine()
-    if (!cloudReady) {
-      setAccount(false)
-      loadRecents()
-      return
-    }
-    try {
-      var r = await cloud.auth.getSession()
-      if (r.error || !r.data) { setAccount(false); loadRecents(); return }
-      await onSignedIn(r.data)
-    } catch (e) {
-      setAccount(false)
-      loadRecents()
-    }
+    loadRecents()
+    loadCourses()
   }
 
   startup()

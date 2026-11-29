@@ -25,14 +25,16 @@
 ```
 public/
   reader.js     核心：拆 bundler 单文件 → 资源内联 → 原版文档重建 → 按 data-tb 注入中文
-  app.js        交互：导入 / 生成 / 阅读器 / 页码目录 / 复习包 / 云端保存
+  app.js        交互：导入 / 生成 / 阅读器 / 页码目录 / 复习包 / 本机存档
   index.html    页面骨架
-  styles.css    讲义阅读风样式
+  styles.css    文档站风样式（深色侧栏 + 点阵背景 + 渐变强调）
 server.js       后端：三套提示词、按批并发翻译、缓存、限流、密钥脱敏
 test/
   reader-test.js    阅读器纯函数单测（29 条）
-  render-smoke.js   前端链路冒烟测试（25 条）
+  render-smoke.js   前端链路冒烟测试（32 条）
 ```
+
+**没有账号系统**：不需要登录，记录存在浏览器 `localStorage`（约 38KB/课，上限 4MB），换设备不同步。
 
 **密钥永远只在服务端**：前端只调自己的 `/api/generate`，`DEEPSEEK_API_KEY` 从环境变量读取，不会出现在浏览器。
 

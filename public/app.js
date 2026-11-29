@@ -832,7 +832,17 @@
       lines.forEach(function (ln) { textW = Math.max(textW, ctx.measureText(ln).width) })
       var enW = 0
       try { enW = ctx.measureText(String(b.en)).width * 1.12 } catch (e) { /* ignore */ }
-      var maskW = Math.min(canvas.width - x + 3, Math.max(textW, enW, 30) + 10)
+      // 同一水平线上所有非代码块的右边界，避免只盖住句子的一半
+      var lineRight = b.pos.x + b.pos.w
+      blocks.forEach(function (o) {
+        if (o === b) return
+        if (Math.abs((o.pos.top || o.pos.baseline) - (b.pos.top || b.pos.baseline)) <= 10) {
+          lineRight = Math.max(lineRight, o.pos.x + o.pos.w)
+        }
+      })
+      var rightW = (lineRight - b.pos.x) * scale
+      if (enW > 0 && rightW > enW * 1.3) rightW = 0
+      var maskW = Math.min(canvas.width - x + 3, Math.max(textW, enW, rightW, 30) + 10)
       var lum = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255
       ctx.save()
       ctx.fillStyle = 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')'

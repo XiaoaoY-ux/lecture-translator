@@ -782,11 +782,23 @@
     })
     // 先把所有要盖的位置擦干净，再统一写字，避免互相压
     drawItems.forEach(function (d) {
+      // 在行的上沿取 5 个点，取中位数当底色（避免取到字形本身）
+      var samples = []
+      var sy = Math.min(canvas.height - 1, Math.max(0, Math.round(d.baseY - d.h * 1.25)))
+      ;[0.02, 0.28, 0.5, 0.72, 0.98].forEach(function (p) {
+        try {
+          var sx = Math.min(canvas.width - 1, Math.max(0, Math.round(d.x + Math.max(4, d.w * p))))
+          var px = ctx.getImageData(sx, sy, 1, 1).data
+          samples.push([px[0], px[1], px[2]])
+        } catch (e) { /* ignore */ }
+      })
       var rgb = [250, 250, 250]
-      try {
-        var px = ctx.getImageData(Math.min(canvas.width - 1, Math.max(0, Math.round(d.x + 4))), Math.min(canvas.height - 1, Math.max(0, Math.round(d.baseY - d.h / 2))), 1, 1).data
-        rgb = [px[0], px[1], px[2]]
-      } catch (e) { /* ignore */ }
+      if (samples.length) {
+        rgb = [0, 1, 2].map(function (c) {
+          var vals = samples.map(function (v) { return v[c] }).sort(function (a, b) { return a - b })
+          return vals[Math.floor(vals.length / 2)]
+        })
+      }
       d.rgb = rgb
       ctx.fillStyle = 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')'
       var coverW = Math.min(canvas.width - d.x + 2, Math.max(d.w + 12, d.orig + 16, d.h * 1.2))

@@ -307,28 +307,53 @@
           if (it.mono) cur.mono = true
         }
       })
+      var lineBlocks = []
       rows.forEach(function (row) {
         var rawLine = row.text.replace(/\u00a0/g, ' ')
         var t = rawLine.replace(/[ \t]+/g, ' ').trim()
         if (!t) return
-        var pos = { x: row.x0, baseline: row.baseline, w: Math.max(8, row.x1 - row.x0), h: Math.max(6, row.h) }
-        var add = function (type, en) { blocks.push({ id: 'b' + (++seq), page: i, type: type, en: en, pos: pos }) }
-        if (/^\d{1,2}\s*\/\s*\d{1,2}$/.test(t) || /^\d{4}$/.test(t)) { add('meta', t); return }
-        if (/^[A-Za-z][A-Za-z .]{0,20}[·•]\s*\d{1,3}$/.test(t)) { add('meta', t); return }
-        if (/^(True|False)(\s+(True|False))+$/.test(t)) { add('code', t); return }
-        var codeish = t.length < 120 && (
-          /^[\w.\[\]]+\s*=\s*[^=]/.test(t) ||
-          /\b(?:print|input|len|range|enumerate|type|def|return)\s*\(/.test(t) ||
-          /#\s*\S/.test(t) ||
-          /\b[A-Za-z]*Error\b|Traceback/.test(t) ||
-          /^[\w ]+\s\/\/\s|\s\*\*\s/.test(t) ||
-          /:=/.test(t) ||
-          /(True|False)(\s+(True|False)){2,}/.test(t) ||
-          /^[A-Za-z][A-Za-z ]{0,24}:\s*\d+\s*$/.test(t)
-        )
-        if (row.mono || /^\s{2,}\S/.test(rawLine) || CODE_LINE.test(t) || codeish) { add('code', rawLine.replace(/\s+$/, '')); return }
-        if (t.length <= 60 && /^[A-Z0-9][A-Za-z0-9\s\-_:.,()]*$/.test(t) && !/[.!?]$/.test(t)) { add('heading', t); return }
-        add('para', t)
+        var type = 'para'
+        var en = t
+        if (/^\d{1,2}\s*\/\s*\d{1,2}$/.test(t) || /^\d{4}$/.test(t)) type = 'meta'
+        else if (/^[A-Za-z][A-Za-z .]{0,20}[·•]\s*\d{1,3}$/.test(t)) type = 'meta'
+        else if (/^(True|False)(\s+(True|False))+$/.test(t)) type = 'code'
+        else {
+          var codeish = t.length < 120 && (
+            /^[\w.\[\]]+\s*=\s*[^=]/.test(t) ||
+            /\b(?:print|input|len|range|enumerate|type|def|return)\s*\(/.test(t) ||
+            /#\s*\S/.test(t) ||
+            /\b[A-Za-z]*Error\b|Traceback/.test(t) ||
+            /^[\w ]+\s\/\/\s|\s\*\*\s/.test(t) ||
+            /:=/.test(t) ||
+            /(True|False)(\s+(True|False)){2,}/.test(t) ||
+            /^[A-Za-z][A-Za-z ]{0,24}:\s*\d+\s*$/.test(t)
+          )
+          if (row.mono || /^\s{2,}\S/.test(rawLine) || CODE_LINE.test(t) || codeish) { type = 'code'; en = rawLine.replace(/\s+$/, '') }
+          else if (t.length <= 60 && /^[A-Z0-9][A-Za-z0-9\s\-_:.,()]*$/.test(t) && !/[.!?]$/.test(t)) type = 'heading'
+        }
+        lineBlocks.push({ type: type, en: en, x0: row.x0, x1: row.x1, baseline: row.baseline, h: row.h })
+      })
+
+      // 把同列相邻的正文行并成一段（翻译更完整，也不会重复）
+      var paras = []
+      lineBlocks.forEach(function (lb) {
+        var prev = paras[paras.length - 1]
+        var overlap = prev && Math.min(prev.x1, lb.x1) - Math.max(prev.x0, lb.x0) > 0
+        var gap = prev ? lb.baseline - prev.baseline : 999
+        var mergeable = prev && prev.type === 'para' && lb.type === 'para' && overlap && gap > 0 && gap < lb.h * 2.6
+        if (mergeable) {
+          prev.en = prev.en + ' ' + lb.en
+          prev.x1 = Math.max(prev.x1, lb.x1)
+          prev.bottom = lb.baseline
+          prev.h = Math.max(prev.h, lb.h)
+        } else {
+          paras.push({ type: lb.type, en: lb.en, x0: lb.x0, x1: lb.x1, top: lb.baseline - lb.h, bottom: lb.baseline, h: lb.h })
+        }
+      })
+
+      paras.forEach(function (para) {
+        var pos = { x: para.x0, w: Math.max(8, para.x1 - para.x0), top: para.top, bottom: para.bottom, h: Math.max(6, para.h) }
+        blocks.push({ id: 'b' + (++seq), page: i, type: para.type, en: para.en, pos: pos })
       })
     }
     if (!blocks.length) throw new Error('这份 PDF 没有文字层（可能是扫描件），暂不支持')
@@ -766,54 +791,37 @@
     var blocks = (state.data.blocks || []).filter(function (b) {
       return Number(b.page) === num && b.pos && b.zh && b.type !== 'code' && b.type !== 'meta'
     })
-    var drawItems = blocks.map(function (b) {
+    var drawItems = []
+    blocks.forEach(function (b) {
       var x = b.pos.x * scale
-      var baseY = b.pos.baseline * scale
-      var h = Math.max(9, b.pos.h * scale)
-      var maxW = Math.max(30, (size.w - b.pos.x - 2) * scale)
+      var top = b.pos.top * scale
+      var boxH = Math.max(9, (b.pos.bottom - b.pos.top) * scale + b.pos.h * scale * 0.5)
+      var maxW = Math.max(30, Math.min((size.w - b.pos.x - 2) * scale, b.pos.w * scale * 1.06))
       var text = String(b.zh).replace(/^译\s*/, '')
-      var fs = h * 0.92
-      ctx.font = '500 ' + fs.toFixed(1) + 'px "Microsoft YaHei","微软雅黑",sans-serif'
-      while (ctx.measureText(text).width > maxW && fs > 7) {
-        fs -= 0.5
+      if (!text) return
+      var fs = Math.max(9, b.pos.h * scale * 0.9)
+      var lines = []
+      for (var guard = 0; guard < 40; guard++) {
         ctx.font = '500 ' + fs.toFixed(1) + 'px "Microsoft YaHei","微软雅黑",sans-serif'
+        lines = wrapText(ctx, text, maxW)
+        var need = lines.length * fs * 1.32
+        if (need <= boxH * 1.05 || fs <= 7) break
+        fs -= 0.6
       }
-      return { x: x, baseY: baseY, h: h, text: text, fs: fs, w: Math.min(maxW, ctx.measureText(text).width), orig: b.pos.w * scale }
+      drawItems.push({ x: x, top: top, boxH: boxH, maxW: maxW, fs: fs, lines: lines, text: text })
     })
-    // 先把所有要盖的位置擦干净，再统一写字，避免互相压
+    // 先铺底（渐变 + 圆角），再写字
     drawItems.forEach(function (d) {
-      // 在行的上沿取 5 个点，取中位数当底色（避免取到字形本身）
-      var samples = []
-      var sy = Math.min(canvas.height - 1, Math.max(0, Math.round(d.baseY - d.h * 1.25)))
-      ;[0.02, 0.28, 0.5, 0.72, 0.98].forEach(function (p) {
-        try {
-          var sx = Math.min(canvas.width - 1, Math.max(0, Math.round(d.x + Math.max(4, d.w * p))))
-          var px = ctx.getImageData(sx, sy, 1, 1).data
-          samples.push([px[0], px[1], px[2]])
-        } catch (e) { /* ignore */ }
-      })
-      var rgb = [250, 250, 250]
-      if (samples.length) {
-        rgb = [0, 1, 2].map(function (c) {
-          var vals = samples.map(function (v) { return v[c] }).sort(function (a, b) { return a - b })
-          return vals[Math.floor(vals.length / 2)]
-        })
-      }
-      d.rgb = rgb
-      var coverW = Math.min(canvas.width - d.x + 4, Math.max(d.w + 10, d.orig + 12, d.h * 1.2))
-      var padX = 3
-      var bx = Math.max(0, d.x - padX)
-      var by = d.baseY - d.h * 1.0
-      var bw = coverW + padX
-      var bh = d.h * 1.16
-      var r = Math.min(bh / 2, Math.max(4, d.h * 0.28))
-      // 圆角 + 轻微透明，让色块看起来像“卡片上的标签”，不是补丁
-      // 上下各取一色，做一条竖向渐变再填，圆角、无明显补丁边
+      var coverW = Math.min(canvas.width - d.x + 4, Math.max(d.maxW, 12) + 6)
+      var by = Math.max(0, d.top - 2)
+      var bh = Math.min(canvas.height - by, Math.max(d.boxH, d.fs * 1.2))
+      var bx = Math.max(0, d.x - 3)
+      var r = Math.min(bh / 2, Math.max(3, d.fs * 0.3))
       function pickAt(yy) {
         var arr = []
-        ;[0.03, 0.25, 0.5, 0.75, 0.97].forEach(function (p) {
+        ;[0.02, 0.25, 0.5, 0.75, 0.98].forEach(function (p) {
           try {
-            var px = ctx.getImageData(Math.min(canvas.width - 1, Math.max(0, Math.round(d.x + Math.max(3, d.w * p)))), Math.min(canvas.height - 1, Math.max(0, Math.round(yy))), 1, 1).data
+            var px = ctx.getImageData(Math.min(canvas.width - 1, Math.max(0, Math.round(d.x + Math.max(3, coverW * p)))), Math.min(canvas.height - 1, Math.max(0, Math.round(yy))), 1, 1).data
             arr.push([px[0], px[1], px[2]])
           } catch (e) { /* ignore */ }
         })
@@ -823,8 +831,8 @@
           return v[Math.floor(v.length / 2)]
         }).join(',') + ')'
       }
-      var cTop = pickAt(d.baseY - d.h * 1.18)
-      var cBot = pickAt(d.baseY + d.h * 0.12)
+      var cTop = pickAt(by - d.fs * 0.9)
+      var cBot = pickAt(by + bh + d.fs * 0.4)
       var grad = ctx.createLinearGradient(0, by, 0, by + bh)
       grad.addColorStop(0, cTop)
       grad.addColorStop(1, cBot)
@@ -832,10 +840,10 @@
       ctx.fillStyle = grad
       ctx.beginPath()
       ctx.moveTo(bx + r, by)
-      ctx.lineTo(bx + bw - r, by)
-      ctx.quadraticCurveTo(bx + bw, by, bx + bw, by + r)
-      ctx.lineTo(bx + bw, by + bh - r)
-      ctx.quadraticCurveTo(bx + bw, by + bh, bx + bw - r, by + bh)
+      ctx.lineTo(bx + coverW - r, by)
+      ctx.quadraticCurveTo(bx + coverW, by, bx + coverW, by + r)
+      ctx.lineTo(bx + coverW, by + bh - r)
+      ctx.quadraticCurveTo(bx + coverW, by + bh, bx + coverW - r, by + bh)
       ctx.lineTo(bx + r, by + bh)
       ctx.quadraticCurveTo(bx, by + bh, bx, by + bh - r)
       ctx.lineTo(bx, by + r)
@@ -843,14 +851,36 @@
       ctx.closePath()
       ctx.fill()
       ctx.restore()
+      d.fillTop = by
+      d.fillH = bh
+      d.fillX = bx
+      d.fillW = coverW
     })
     drawItems.forEach(function (d) {
-      var lum = (0.299 * d.rgb[0] + 0.587 * d.rgb[1] + 0.114 * d.rgb[2]) / 255
+      var lum = 0.5
+      try {
+        var px = ctx.getImageData(Math.min(canvas.width - 1, Math.max(0, Math.round(d.fillX + 6))), Math.min(canvas.height - 1, Math.max(0, Math.round(d.fillTop + 4))), 1, 1).data
+        lum = (0.299 * px[0] + 0.587 * px[1] + 0.114 * px[2]) / 255
+      } catch (e) { /* ignore */ }
       ctx.font = '500 ' + d.fs.toFixed(1) + 'px "Microsoft YaHei","微软雅黑",sans-serif'
       ctx.fillStyle = lum > 0.55 ? '#12202e' : '#f7fafc'
-      ctx.textBaseline = 'alphabetic'
-      ctx.fillText(d.text, d.x, d.baseY - d.h * 0.12)
+      ctx.textBaseline = 'top'
+      d.lines.forEach(function (ln, idx) {
+        ctx.fillText(ln, d.x, d.fillTop + 2 + idx * d.fs * 1.32)
+      })
     })
+  }
+
+  function wrapText(ctx, text, maxW) {
+    var out = []
+    var cur = ''
+    for (var i = 0; i < text.length; i++) {
+      var ch = text[i]
+      if (ctx.measureText(cur + ch).width > maxW && cur) { out.push(cur); cur = ch }
+      else cur += ch
+    }
+    if (cur) out.push(cur)
+    return out
   }
 
   function renderPdfPairs() {

@@ -227,7 +227,7 @@
         pageCount = built.pageCount
         pages = built.pages
         $('#reader-note').textContent = built.kind === 'bundle'
-          ? '原版交互与缩略图已保留 · 用顶部按钮切中英文 · 术语保留英文'
+          ? '原版交互与缩略图已保留 · 用课件右上角「中 → EN」切中英文 · 术语保留英文'
           : '普通 HTML 课件 · 术语保留英文 · 代码块不译'
       }
       state.blocks = blocks
@@ -246,7 +246,6 @@
       $('#file-hint').textContent = file.name + ' · ' + blocks.length + ' 个内容块 / ' + pageCount + ' 页 · ' + translatable + ' 块待译 · ' + codeBlocks + ' 个代码块原样保留'
       $('#btn-generate').disabled = false
       resetStats()
-      $('#btn-mode').classList.remove('hidden')
       setStats({ pages: pageCount, blocks: translatable })
       setCardStatus('idle', '待生成')
       setStatus('解析完成：' + pageCount + ' 页、' + translatable + ' 块待译、' + codeBlocks + ' 个代码块原样保留。点「生成双语课件」开始翻译。')
@@ -410,7 +409,6 @@
     else mountTextReader()
 
     renderReview()
-    updateModeButton()
     buildToc()
     updatePageUI()
   }
@@ -427,14 +425,6 @@
     frame.className = 'reader-frame is-live'
     frame.title = '双语课件（保留原版交互）'
     frame.addEventListener('load', function () {
-      try {
-        var d = frame.contentDocument
-        if (d && d.head) {
-          var st = d.createElement('style')
-          st.textContent = '.tb-lang-btn{display:none!important}'
-          d.head.appendChild(st)
-        }
-      } catch (e) { /* ignore */ }
       applyReader()
     })
     stage.appendChild(frame)
@@ -455,7 +445,8 @@
     var win = frame.contentWindow
     // 实时文档：调用它自己的语言开关（zh / en 原文）
     if (win && win.__TB && typeof win.__TB.setLang === 'function') {
-      try { win.__TB.setLang(state.mode === 'original' ? 'en' : 'zh') } catch (e) { /* ignore */ }
+      // 语言切换由课件内右上角按钮自己管，这里只确保它已经启动
+      try { if (win.__TB.lang() !== 'zh') win.__TB.setLang('zh') } catch (e) { /* ignore */ }
       return
     }
     // 兜底：没有运行时的普通 HTML 走静态注入
@@ -496,19 +487,6 @@
     stage.style.height = Math.round(h * scale) + 'px'
     stage.style.overflowX = 1280 * scale > avail ? 'auto' : 'hidden'
   }
-
-  function updateModeButton() {
-    $('#btn-mode').textContent = state.mode === 'bilingual' ? '切到英文' : '切到中文'
-  }
-
-  $('#btn-mode').addEventListener('click', function () {
-    state.mode = state.mode === 'bilingual' ? 'original' : 'bilingual'
-    updateModeButton()
-    hideTip()
-    if (state.kind === 'html' && state.frame) applyReader()
-    else if (state.kind === 'text') mountTextReader()
-    else if (state.kind === 'pdf') renderPdfPairs()
-  })
 
   // 原版模式完全不动版式，中文靠悬停浮层给出。
   var tipEl = null
@@ -1049,8 +1027,6 @@
     state.frame = null
     state.mode = 'bilingual'
     $('#result').classList.remove('is-live')
-    updateModeButton()
-    $('#btn-mode').classList.add('hidden')
     if (lesson) {
       $('#lesson-input').value = lesson.name
       state.filename = lesson.source_name || '本机记录'

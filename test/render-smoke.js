@@ -117,7 +117,8 @@ const FILE_TEXT = `<html><head><script type="__bundler/manifest">${embedJson(MAN
   check('创建了原版版式阅读器容器', !!$('#reader-stage .reader-frame'))
   check('页目录按页生成', $$('#toc .toc-item').length === 2, $$('#toc .toc-item').length)
   check('页码指示器显示第 1 页', /第 1 \/ 2 页/.test($('#page-indicator').textContent), $('#page-indicator').textContent)
-  check('默认显示中文（按钮提示切到英文）', $('#btn-mode').textContent.trim() === '切到英文', $('#btn-mode').textContent)
+  check('工具条里不再有语言按钮（切换在课件里）', !$('#btn-mode'))
+  check('工具条有全屏按钮', !!$('#btn-fullscreen'))
 
   // ── 复习包 ──────────────────────────────────────────────────────
   $$('.rtab')[1].dispatchEvent(new window.Event('click'))
@@ -138,8 +139,6 @@ const FILE_TEXT = `<html><head><script type="__bundler/manifest">${embedJson(MAN
 
   // ── 模式切换 / 页导航 ───────────────────────────────────────────
   $$('.rtab')[0].dispatchEvent(new window.Event('click'))
-  $('#btn-mode').dispatchEvent(new window.Event('click'))
-  check('可切到英文原文', $('#btn-mode').textContent.trim() === '切到中文', $('#btn-mode').textContent)
 
   $('#btn-next').dispatchEvent(new window.Event('click'))
   await tick(30)

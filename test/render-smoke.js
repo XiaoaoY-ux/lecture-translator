@@ -86,7 +86,8 @@ const FILE_TEXT = `<html><head><script type="__bundler/manifest">${embedJson(MAN
   check('没有登录抽屉（本机存储模式）', !$('#auth-view'))
   check('首屏显示「本机存储」提示', /本机存储/.test($('#store-hint').textContent))
   check('首次进入显示空状态', !$('#empty-state').classList.contains('hidden'))
-  check('导航有「翻译 / 考前总览」两页', $$('.navlink').length === 2 && $$('.navlink')[0].textContent.trim() === '翻译')
+  check('侧栏只剩「翻译」一个入口', $$('.navlink').length === 1 && $$('.navlink')[0].textContent.trim() === '翻译')
+  check('费曼练习面板存在', !!$('#feyn-log') && !!$('#btn-feyn-send'))
 
   // ── 导入 ────────────────────────────────────────────────────────
   const input = $('#file-input')

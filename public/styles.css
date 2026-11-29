@@ -417,3 +417,20 @@ table.wordtable td:first-child { font-family: var(--mono); white-space: nowrap; 
 .card:fullscreen .reader-stage.is-text { overflow: auto; }
 .card:fullscreen .card-note { display: none; }
 .card:fullscreen #partial-warning { flex: 0 0 auto; }
+
+/* ── 费曼练习（你讲，AI 同学提问）────────────────────────────── */
+.feyn { display: flex; flex-direction: column; }
+.feyn-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--line-2); }
+.feyn-head .hint { margin: 0; }
+.feyn-log { min-height: 300px; max-height: 46vh; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; background: #fbfcff; }
+.feyn-msg { display: flex; gap: 10px; align-items: flex-start; }
+.feyn-msg .who { flex: 0 0 26px; font: 10.5px/1.7 var(--mono); color: var(--ink-4); padding-top: 3px; }
+.feyn-msg .body { max-width: 82%; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; font-size: 13.5px; line-height: 1.75; white-space: pre-wrap; }
+.feyn-msg.is-me { flex-direction: row-reverse; }
+.feyn-msg.is-me .who { text-align: right; }
+.feyn-msg.is-me .body { background: #eef2ff; border-color: #c7d2fe; }
+.feyn-msg.is-review .body { background: #f5fbf8; border-color: #bfe7d9; }
+.feyn-input { border-top: 1px solid var(--line-2); padding: 12px 16px 14px; background: #fff; }
+.feyn-input textarea { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font: 13.5px/1.75 var(--sans); resize: vertical; outline: none; }
+.feyn-input textarea:focus { border-color: var(--accent-2); box-shadow: 0 0 0 3px rgba(99,102,241,.1); }
+.feyn-actions { display: flex; gap: 8px; margin-top: 10px; }

@@ -17,13 +17,7 @@
       <p class="side-group">WORKSPACE</p>
       <nav class="side-nav">
         <button class="navlink is-active" type="button" data-view="workbench">翻译</button>
-        <button class="navlink" type="button" data-view="overview">考前总览</button>
       </nav>
-
-      <p class="side-group">RECENT</p>
-      <div id="recent-list" class="side-recent">
-        <p class="side-empty">还没有保存的课件</p>
-      </div>
 
       <div class="side-status">
         <span id="engine-dot" class="dot"></span>
@@ -83,10 +77,10 @@
           <div class="card-tabs">
             <button class="rtab is-active" type="button" data-rtab="reader">双语课件</button>
             <button class="rtab" type="button" data-rtab="review">复习包</button>
+            <button class="rtab" type="button" data-rtab="feynman">费曼练习</button>
             <span class="card-tools">
               <button id="btn-fullscreen" class="pill" type="button">全屏</button>
               <button id="btn-export" class="pill" type="button">导出双语 HTML</button>
-              <button id="btn-save" class="pill" type="button">保存到本机</button>
               <button id="btn-toc" class="pill" type="button">页目录</button>
             </span>
             <span class="pager">
@@ -126,23 +120,26 @@
             </div>
           </section>
 
+          <section id="rview-feynman" class="rview hidden">
+            <div class="feyn">
+              <div class="feyn-head">
+                <p class="hint">你来当老师：用自己的话讲给「没来上课的同学」听。他随时会打断提问；讲完点「讲完了，请你点评」。</p>
+                <button id="btn-feyn-start" class="pill" type="button">重新开始</button>
+              </div>
+              <div id="feyn-log" class="feyn-log"></div>
+              <div class="feyn-input">
+                <textarea id="feyn-text" rows="3" placeholder="用大白话讲讲这节课……比如「list 就是……"></textarea>
+                <div class="feyn-actions">
+                  <button id="btn-feyn-send" class="pill hot" type="button">发送</button>
+                  <button id="btn-feyn-review" class="pill" type="button">讲完了，请你点评</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
         </div>
       </div>
 
-      <section id="view-overview" class="view hidden">
-        <div class="overview-head">
-          <div>
-            <h2>考前总览</h2>
-            <p class="hint">按课程汇总本机保存的重点与词卡；点任一课次可打开当次记录（记录只存在这台电脑的浏览器里，换设备需重新导入课件）。</p>
-          </div>
-          <div class="overview-actions">
-            <button id="btn-export-csv" class="pill" type="button" disabled>导出词表 CSV</button>
-            <button id="btn-clear-store" class="pill" type="button">清空本机记录</button>
-          </div>
-        </div>
-        <label class="field overview-select"><span>选择课程</span><select id="course-select"><option value="">— 请先选择 —</option></select></label>
-        <div id="overview-body" class="overview-body"><p class="detail-placeholder">选一门课程即可看到汇总结果。</p></div>
-      </section>
     </main>
   </div>
 

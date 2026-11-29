@@ -11,25 +11,6 @@
   var TB = window.TBReader
   var TR = TB.TRANSLATABLE
 
-  // ── 本机存档：没有账号系统，记录只存在这台电脑的浏览器里 ─────────────
-  // 一份双语课件 JSON 约 200–400KB，上限 4MB，超了就丢最旧的记录。
-  var STORE_KEY = 'tb.packs.v1'
-  var STORE_MAX = 4 * 1024 * 1024
-
-  function loadStore() {
-    try {
-      var raw = localStorage.getItem(STORE_KEY)
-      var list = raw ? JSON.parse(raw) : []
-      return Array.isArray(list) ? list : []
-    } catch (e) { return [] }
-  }
-  function writeStore(list) {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(list)); return true } catch (e) { return false }
-  }
-  function storeSize(list) {
-    try { return JSON.stringify(list).length } catch (e) { return 0 }
-  }
-
   var state = {
     kind: 'html',          // html | pdf | text
     mode: 'bilingual',     // bilingual | original
@@ -131,39 +112,12 @@
     }
   }
 
-  function loadRecents() {
-    var box = $('#recent-list')
-    if (!box) return
-    var rows = loadStore().slice(0, 4)
-    if (!rows.length) { box.innerHTML = '<p class="side-empty">还没有保存的课件</p>'; return }
-    box.innerHTML = ''
-    rows.forEach(function (r) {
-      var b = document.createElement('button')
-      b.type = 'button'
-      b.className = 'recent-item'
-      b.textContent = r.lesson
-      b.title = r.course + ' / ' + r.lesson
-      b.addEventListener('click', function () { openRecent(r) })
-      box.appendChild(b)
-    })
-  }
-
-  function openRecent(rec) {
-    if (!rec || !rec.data) { setStatus('这条记录没有存档内容。', true); return }
-    $$('.navlink').forEach(function (x) { x.classList.toggle('is-active', x.dataset.view === 'workbench') })
-    $('#view-workbench').classList.remove('hidden')
-    $('#view-overview').classList.add('hidden')
-    openPack(rec.data, { name: rec.lesson, source_name: rec.filename || '本机记录' })
-  }
-
   // ── 视图切换 ─────────────────────────────────────────────────────
   $$('.navlink').forEach(function (t) {
     t.addEventListener('click', function () {
       $$('.navlink').forEach(function (x) { x.classList.toggle('is-active', x === t) })
       var v = t.dataset.view
-      $('#view-workbench').classList.toggle('hidden', v !== 'workbench')
-      $('#view-overview').classList.toggle('hidden', v !== 'overview')
-      if (v === 'overview') loadCourses()
+      $('#view-workbench').classList.remove('hidden')
     })
   })
 
@@ -174,7 +128,9 @@
       var v = t.dataset.rtab
       $('#rview-reader').classList.toggle('hidden', v !== 'reader')
       $('#rview-review').classList.toggle('hidden', v !== 'review')
+      $('#rview-feynman').classList.toggle('hidden', v !== 'feynman')
       if (v === 'reader' && state.kind === 'html' && state.frame) layoutReader()
+      if (v === 'feynman' && !feyn.messages.length) feynSeed()
     })
   })
 
@@ -364,14 +320,7 @@
       var bad = d.failedPages && d.failedPages.length ? '，' + d.failedPages.length + ' 页未完成' : ''
       var cached = j.cached ? ' · 命中缓存' : ''
       var base = '生成完成：' + d.pageCount + ' 页、已译 ' + tr + '/' + tt + ' 块' + bad + cached
-      try {
-        savePack()
-        loadRecents()
-        loadCourses()
-        setStatus(base + ' · 已存到本机')
-      } catch (e) {
-        setStatus(base + '；本机保存失败：' + e.message, true)
-      }
+      setStatus(base + ' · 可以切到「费曼练习」讲给我听了')
     } catch (e) {
       stopElapsed()
       setStatus('请求失败：' + (e && e.name === 'AbortError' ? '生成超时（超过 150 秒）' : (e && e.message)) + '。免费实例刚唤醒时可能发生，稍等几秒再点一次「生成双语课件」。', true)
@@ -901,173 +850,102 @@
       '<div class="linked-points">' + (linkedPoints.map(function (x) { return '· ' + esc(x.p.zh) }).join('<br>') || '—') + '</div>'
   }
 
-  // ── 本机保存与考前总览 ───────────────────────────────────────────
-  function savePack() {
-    if (!state.data) throw new Error('还没有生成结果')
-    var courseName = $('#course-input').value.trim() || '未命名课程'
-    var lessonName = $('#lesson-input').value.trim() || state.filename
-    var list = loadStore().filter(function (x) {
-      return !(x.course === courseName && x.lesson === lessonName)
+  // ── 费曼学习法：你当老师，AI 扮演没来上课的同学 ──────────────────
+  var feyn = { messages: [], busy: false }
+
+  function lectureText() {
+    if (!state.data) return ''
+    var byPage = {}
+    ;(state.data.blocks || []).forEach(function (b) {
+      if (b.type === 'meta' || b.type === 'code') return
+      if (!byPage[b.page]) byPage[b.page] = []
+      byPage[b.page].push(b.en)
     })
-    list.unshift({
-      id: 'p' + Date.now(),
-      course: courseName,
-      lesson: lessonName,
-      filename: state.filename,
-      savedAt: new Date().toISOString(),
-      data: state.data,
+    var parts = []
+    Object.keys(byPage).sort(function (a, b) { return a - b }).forEach(function (p) {
+      parts.push('[Page ' + p + ']')
+      parts.push(byPage[p].join('\n'))
     })
-    while (list.length > 1 && storeSize(list) > STORE_MAX) list.pop()
-    while (list.length > 1 && !writeStore(list)) list.pop()
-    if (!writeStore(list)) throw new Error('浏览器存储空间不足，请在「考前总览」里清空记录后重试')
-    return { courseName: courseName, lessonName: lessonName }
+    return parts.join('\n').slice(0, 12000)
   }
 
-  $('#btn-save').addEventListener('click', function () {
-    if (!state.data) return
+  function feynSeed() {
+    feyn.messages = [{ role: 'assistant', content: '同学，这节课我请假没来。你能用自己的话，把这节课讲给我听吗？想到哪讲到哪，我会随时打断你问问题。' }]
+    renderFeyn()
+  }
+
+  function renderFeyn() {
+    var log = $('#feyn-log')
+    if (!log) return
+    log.innerHTML = ''
+    feyn.messages.forEach(function (m) {
+      var d = document.createElement('div')
+      d.className = 'feyn-msg ' + (m.role === 'user' ? 'is-me' : 'is-ai')
+      if (m.review) d.classList.add('is-review')
+      var who = document.createElement('span')
+      who.className = 'who'
+      who.textContent = m.role === 'user' ? '我' : '同学'
+      var body = document.createElement('div')
+      body.className = 'body'
+      // 模型偶尔会用 ** 强调，纯文本气泡里直接去掉星号
+      body.textContent = String(m.content).replace(/\*\*/g, '')
+      d.appendChild(who)
+      d.appendChild(body)
+      log.appendChild(d)
+    })
+    log.scrollTop = log.scrollHeight
+  }
+
+  async function feynAsk(mode) {
+    if (feyn.busy) return
+    if (!state.data) { setStatus('先生成一次双语课件，再开始讲解。', true); return }
+    feyn.busy = true
+    var btn = $('#btn-feyn-send')
+    if (btn) btn.disabled = true
     try {
-      var info = savePack()
-      loadRecents()
-      loadCourses()
-      setStatus('已保存到本机：' + info.courseName + ' / ' + info.lessonName + '（换设备不同步）')
-    } catch (e) {
-      setStatus('保存失败：' + e.message, true)
-    }
-  })
-
-  function loadCourses() {
-    var sel = $('#course-select')
-    if (!sel) return
-    var seen = []
-    loadStore().forEach(function (r) { if (seen.indexOf(r.course) < 0) seen.push(r.course) })
-    sel.innerHTML = '<option value="">— 请选择课程 —</option>'
-    seen.forEach(function (c) {
-      var o = document.createElement('option')
-      o.value = c
-      o.textContent = c
-      sel.appendChild(o)
-    })
-    if (!seen.length) {
-      $('#overview-body').innerHTML = '<p class="detail-placeholder">还没有保存的课件。生成一份双语课件后会自动存到本机。</p>'
-    }
-  }
-
-  $('#course-select').addEventListener('change', function (e) {
-    if (e.target.value) renderOverview(e.target.value)
-  })
-
-  function renderOverview(courseName) {
-    var body = $('#overview-body')
-    var packs = loadStore().filter(function (r) { return r.course === courseName })
-    packs.sort(function (a, b) { return String(a.savedAt).localeCompare(String(b.savedAt)) })
-    var map = new Map()
-    var pointCount = 0
-    var pageCount = 0
-    packs.forEach(function (r) {
-      var d = r.data || {}
-      var rv = d.review || {}
-      pageCount += d.pageCount || 0
-      pointCount += (rv.key_points || []).length
-      ;(rv.vocab || []).forEach(function (v) {
-        var k = String(v.term || '').toLowerCase()
-        if (!k) return
-        if (!map.has(k)) map.set(k, { term: v.term, zh: v.zh || '', example: v.example || '', lessons: new Set() })
-        map.get(k).lessons.add(r.lesson)
+      var r = await fetch('/api/feynman', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          lecture: lectureText(),
+          messages: feyn.messages.map(function (m) { return { role: m.role, content: m.content } }),
+          mode: mode,
+        }),
       })
-    })
-    state.overviewPacks = packs.map(function (r) {
-      return { lesson: { id: r.id, name: r.lesson }, payload: r.data }
-    })
-    state.overviewWords = Array.from(map.values()).map(function (w) {
-      return { term: w.term, zh: w.zh, example: w.example, lessons: Array.from(w.lessons) }
-    }).sort(function (a, b) { return String(a.term).localeCompare(String(b.term)) })
-    $('#btn-export-csv').disabled = state.overviewWords.length === 0
-
-    var rows = state.overviewWords.map(function (w) {
-      return '<tr><td>' + esc(w.term) + '</td><td>' + esc(w.zh) + '</td><td>' + esc(w.example) + '</td><td>' + esc(w.lessons.join('、') || '—') + '</td></tr>'
-    }).join('')
-    var chips = packs.map(function (r) {
-      return '<button class="lesson-chip" type="button" data-lesson="' + esc(r.id) + '">' + esc(r.lesson) + ' · ' + (r.data.pageCount || 0) + ' 页</button>'
-    }).join('')
-    body.innerHTML =
-      '<div class="stat-row">' +
-        '<div class="stat"><b>' + packs.length + '</b><span>课次</span></div>' +
-        '<div class="stat"><b>' + pageCount + '</b><span>累计页数</span></div>' +
-        '<div class="stat"><b>' + pointCount + '</b><span>累计重点</span></div>' +
-        '<div class="stat"><b>' + state.overviewWords.length + '</b><span>去重核心词</span></div>' +
-      '</div>' +
-      '<div class="lesson-list">' + (chips || '—') + '</div>' +
-      (state.overviewWords.length
-        ? '<table class="wordtable"><thead><tr><th>English term</th><th>中文释义</th><th>课件原句</th><th>出自课次</th></tr></thead><tbody>' + rows + '</tbody></table>'
-        : '<p class="detail-placeholder">这门课还没有词卡。</p>')
+      var j = await r.json()
+      if (!j.ok) { setStatus('同学没听清：' + j.error, true); return }
+      feyn.messages.push({ role: 'assistant', content: j.reply, review: mode === 'review' })
+      renderFeyn()
+    } catch (e) {
+      setStatus('请求失败：' + (e && e.message) + '。稍等两秒再发一次。', true)
+    } finally {
+      feyn.busy = false
+      if (btn) btn.disabled = false
+    }
   }
 
-  $('#btn-clear-store').addEventListener('click', function () {
-    if (!loadStore().length) { setStatus('本机没有记录。'); return }
-    if (!confirm('清空本机保存的所有课件记录？此操作不可撤销。')) return
-    writeStore([])
-    loadRecents()
-    loadCourses()
-    state.overviewWords = []
-    state.overviewPacks = []
-    $('#overview-body').innerHTML = '<p class="detail-placeholder">已清空。生成新的双语课件会重新记录。</p>'
-    $('#btn-export-csv').disabled = true
-    setStatus('已清空本机记录。')
+  $('#btn-feyn-send').addEventListener('click', async function () {
+    var ta = $('#feyn-text')
+    var v = ta.value.trim()
+    if (!v || feyn.busy) return
+    feyn.messages.push({ role: 'user', content: v })
+    ta.value = ''
+    renderFeyn()
+    await feynAsk('chat')
   })
 
-  function openPack(payload, lesson) {
-    state.kind = 'text'
-    state.rawHtml = ''
-    $('#btn-export').classList.add('hidden')
-    state.data = payload
-    state.blocks = payload.blocks || []
-    state.pageCount = payload.pageCount || 1
-    state.pages = []
-    for (var i = 1; i <= state.pageCount; i++) {
-      state.pages.push({ page: i, label: (payload.pageLabels || [])[i - 1] || '', anchor: 'text-page-' + i })
-    }
-    state.built = null
-    state.frame = null
-    state.mode = 'bilingual'
-    $('#result').classList.remove('is-live')
-    if (lesson) {
-      $('#lesson-input').value = lesson.name
-      state.filename = lesson.source_name || '本机记录'
-    }
-    $$('.navlink').forEach(function (x) { x.classList.toggle('is-active', x.dataset.view === 'workbench') })
-    $('#view-workbench').classList.remove('hidden')
-    $('#view-overview').classList.add('hidden')
-    $$('.rtab').forEach(function (x) { x.classList.toggle('is-active', x.dataset.rtab === 'reader') })
-    $('#rview-reader').classList.remove('hidden')
-    $('#rview-review').classList.add('hidden')
-    state.currentPage = 1
-    renderAll()
-    setStatus('已打开本机记录：只有文本对照（没存原始 HTML），所以既没有动态版也不能导出。要看动态版/导出，请重新导入那份源文件，生成一次即可。')
-  }
-
-  $('#overview-body').addEventListener('click', function (e) {
-    var chip = e.target.closest('.lesson-chip')
-    if (!chip || chip.disabled) return
-    var id = String(chip.dataset.lesson)
-    var hit = state.overviewPacks.filter(function (x) { return String(x.lesson.id) === id })[0]
-    if (!hit) return
-    openPack(hit.payload, hit.lesson)
+  $('#btn-feyn-review').addEventListener('click', async function () {
+    if (!feyn.messages.length || feyn.busy) return
+    feyn.messages.push({ role: 'user', content: '我讲完了，请你提问和点评。' })
+    renderFeyn()
+    await feynAsk('review')
   })
 
-  $('#btn-export-csv').addEventListener('click', function () {
-    if (!state.overviewWords.length) return
-    var q = function (v) { return '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"' }
-    var csv = '\ufeff' + ['English term', '中文释义', '课件原句', '出自课次'].map(q).join(',') + '\n' +
-      state.overviewWords.map(function (w) { return [w.term, w.zh, w.example, w.lessons.join(' / ')].map(q).join(',') }).join('\n')
-    var name = ($('#course-select').selectedOptions[0] ? $('#course-select').selectedOptions[0].textContent : 'course').replace(/[^\w\u4e00-\u9fa5-]/g, '_')
-    download(new Blob([csv], { type: 'text/csv;charset=utf-8' }), name + '_词汇表.csv')
-  })
+  $('#btn-feyn-start').addEventListener('click', function () { feynSeed() })
 
   // ── 启动 ─────────────────────────────────────────────────────────
   function startup() {
     pingEngine()
-    loadRecents()
-    loadCourses()
   }
 
   startup()

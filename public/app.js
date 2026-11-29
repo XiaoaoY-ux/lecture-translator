@@ -11,6 +11,21 @@
   var TB = window.TBReader
   var TR = TB.TRANSLATABLE
 
+  // ── 只存复习包（不含课件 HTML），几十 KB 一份，放 localStorage ──
+  var SAVED_KEY = 'tb.review.v1'
+  var SAVED_MAX = 4 * 1024 * 1024
+
+  function loadSaved() {
+    try {
+      var raw = localStorage.getItem(SAVED_KEY)
+      var list = raw ? JSON.parse(raw) : []
+      return Array.isArray(list) ? list : []
+    } catch (e) { return [] }
+  }
+  function writeSaved(list) {
+    try { localStorage.setItem(SAVED_KEY, JSON.stringify(list)); return true } catch (e) { return false }
+  }
+
   var state = {
     kind: 'html',          // html | pdf | text
     mode: 'bilingual',     // bilingual | original
@@ -201,8 +216,16 @@
       })
       $('#file-hint').textContent = file.name + ' · ' + blocks.length + ' 个内容块 / ' + pageCount + ' 页 · ' + translatable + ' 块待译 · ' + codeBlocks + ' 个代码块原样保留'
       $('#btn-generate').disabled = false
-      resetStats()
+      // 新导入：恢复完整标签与工具条
+      $$('.rtab').forEach(function (t) { t.classList.remove('hidden') })
+      $$('.rtab').forEach(function (t) { t.classList.toggle('is-active', t.dataset.rtab === 'reader') })
+      $('#rview-reader').classList.remove('hidden')
+      $('#rview-review').classList.add('hidden')
+      $('#rview-feynman').classList.add('hidden')
+      $('#btn-fullscreen').classList.remove('hidden')
       $('#btn-export').classList.remove('hidden')
+      $('#btn-toc').classList.remove('hidden')
+      resetStats()
       setStats({ pages: pageCount, blocks: translatable })
       setCardStatus('idle', '待生成')
       setStatus('解析完成：' + pageCount + ' 页、' + translatable + ' 块待译、' + codeBlocks + ' 个代码块原样保留。点「生成双语课件」开始翻译。')
@@ -850,6 +873,117 @@
       '<div class="linked-points">' + (linkedPoints.map(function (x) { return '· ' + esc(x.p.zh) }).join('<br>') || '—') + '</div>'
   }
 
+  // ── 复习包存档（只存重点 / 词卡 / 图谱）────────────────────────────
+  function saveReviewPack() {
+    if (!state.data || !state.data.review) throw new Error('还没有复习包可保存')
+    var course = $('#course-input').value.trim() || '未命名课程'
+    var lesson = $('#lesson-input').value.trim() || state.filename || '未命名课次'
+    var rec = {
+      id: 'r' + Date.now(),
+      course: course,
+      lesson: lesson,
+      filename: state.filename || '',
+      savedAt: new Date().toISOString(),
+      pageCount: state.data.pageCount || 0,
+      review: state.data.review,
+      glossary: state.data.glossary || [],
+    }
+    var list = loadSaved().filter(function (x) { return !(x.course === course && x.lesson === lesson) })
+    list.unshift(rec)
+    while (list.length > 1 && JSON.stringify(list).length > SAVED_MAX) list.pop()
+    if (!writeSaved(list)) throw new Error('本机存储空间不足，先删几条旧记录')
+    renderSaved()
+    return rec
+  }
+
+  function renderSaved() {
+    var box = $('#saved-list')
+    if (!box) return
+    var list = loadSaved()
+    if (!list.length) { box.innerHTML = '<p class="side-empty">还没保存复习包</p>'; return }
+    box.innerHTML = ''
+    list.slice(0, 12).forEach(function (r) {
+      var row = document.createElement('div')
+      row.className = 'saved-row'
+      var b = document.createElement('button')
+      b.type = 'button'
+      b.className = 'saved-item'
+      b.textContent = r.lesson
+      b.title = r.course + ' / ' + r.lesson + '（仅复习包）'
+      b.addEventListener('click', function () { openSaved(r) })
+      var del = document.createElement('button')
+      del.type = 'button'
+      del.className = 'saved-del'
+      del.textContent = '×'
+      del.title = '删除这条'
+      del.addEventListener('click', function (e) {
+        e.stopPropagation()
+        var next = loadSaved().filter(function (x) { return x.id !== r.id })
+        writeSaved(next)
+        renderSaved()
+        setStatus('已删除本机复习包：' + r.course + ' / ' + r.lesson)
+      })
+      row.appendChild(b)
+      row.appendChild(del)
+      box.appendChild(row)
+    })
+  }
+
+  function openSaved(rec) {
+    if (!rec || !rec.review) return
+    state.kind = 'review'
+    state.rawHtml = ''
+    state.built = null
+    state.frame = null
+    state.data = {
+      blocks: [],
+      pageCount: rec.pageCount || 0,
+      pageLabels: [],
+      review: rec.review,
+      glossary: rec.glossary || [],
+      failedPages: [],
+      warnings: [],
+      reviewFailed: false,
+    }
+    $('#empty-state').classList.add('hidden')
+    $('#result').classList.remove('hidden')
+    $('#result').classList.remove('is-live')
+    $('#result-title').textContent = rec.course + ' · ' + rec.lesson
+    var when = ''
+    try { when = new Date(rec.savedAt).toLocaleString() } catch (e) { when = '' }
+    $('#result-meta').textContent = '仅复习包（未保存课件）· 保存于 ' + when
+    $('#reader-note').textContent = '这是本机保存的复习包；课件本身没保存，想看原文请重新导入源文件。'
+    state.pages = []
+    state.pageCount = 0
+    // 只保留复习包标签
+    $$('.rtab').forEach(function (t) {
+      var isReview = t.dataset.rtab === 'review'
+      t.classList.toggle('hidden', t.dataset.rtab === 'reader')
+      t.classList.toggle('is-active', isReview)
+    })
+    $('#rview-reader').classList.add('hidden')
+    $('#rview-review').classList.remove('hidden')
+    $('#rview-feynman').classList.add('hidden')
+    $('#btn-fullscreen').classList.add('hidden')
+    $('#btn-export').classList.add('hidden')
+    $('#toc').classList.add('hidden')
+    $('#btn-toc').classList.add('hidden')
+    renderReview()
+    updatePageUI()
+    resetStats()
+    setStatEl('#stat-pages', String(rec.pageCount || 0))
+    setCardStatus('ready', '仅复习包')
+  }
+
+  $('#btn-save').addEventListener('click', function () {
+    try {
+      var rec = saveReviewPack()
+      setStatus('已保存复习包：' + rec.course + ' / ' + rec.lesson + '（左侧栏可随时打开）')
+    } catch (e) {
+      setStatus('保存失败：' + e.message, true)
+    }
+  })
+
   // ── 费曼学习法：你当老师，AI 扮演没来上课的同学 ──────────────────
   var feyn = { messages: [], busy: false }
 
@@ -946,6 +1080,7 @@
   // ── 启动 ─────────────────────────────────────────────────────────
   function startup() {
     pingEngine()
+    renderSaved()
   }
 
   startup()

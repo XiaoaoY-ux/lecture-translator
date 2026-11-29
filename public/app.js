@@ -34,6 +34,7 @@
     kind: 'html',          // html | pdf | text
     mode: 'bilingual',     // bilingual | original
     built: null,           // TBReader.build 的结果（原版文档 + 块）
+    rawHtml: '',           // 原始课件文本：导出时拼「原文件 + 注入脚本」用
     frame: null,
     scale: 1,
     blocks: [],
@@ -218,6 +219,7 @@
         state.kind = 'html'
         state.pdf = null
         state.built = built
+        state.rawHtml = text
         blocks = built.blocks
         pageCount = built.pageCount
         pages = built.pages
@@ -592,10 +594,19 @@
 
   // ── 导出 ─────────────────────────────────────────────────────────
   $('#btn-export').addEventListener('click', function () {
-    if (!state.data || !state.built) { setStatus('PDF 课件暂不支持导出双语 HTML。', true); return }
-    var html = TB.buildExportHtml(state.built.doc, state.data.blocks, { failedPages: state.data.failedPages })
-    var name = (state.filename || 'lecture').replace(/\.(html?|pdf)$/i, '') + '.bilingual.html'
+    if (!state.data) { setStatus('先生成一份双语课件再导出。', true); return }
+    var html, name = (state.filename || 'lecture').replace(/\.(html?|pdf)$/i, '') + '.bilingual.html'
+    if (state.rawHtml) {
+      // 导出「原文件 + 注入脚本」：交互、缩略图、翻页都还在，中文进右侧对照面板
+      html = TB.buildLive(state.rawHtml, state.data.blocks)
+    } else if (state.built) {
+      html = TB.buildExportHtml(state.built.doc, state.data.blocks, { failedPages: state.data.failedPages })
+    } else {
+      setStatus('PDF 课件暂不支持导出双语 HTML。', true)
+      return
+    }
     download(new Blob([html], { type: 'text/html;charset=utf-8' }), name)
+    setStatus('已导出：' + name + '（保留原版交互与缩略图，中文在右侧「中 / EN」面板里）')
   })
 
   function download(blob, name) {

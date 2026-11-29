@@ -46,7 +46,9 @@ const DATA = {
 
 const fetchCalls = []
 window.fetch = async (url, opts) => {
-  fetchCalls.push({ url: String(url), body: opts && opts.body ? String(opts.body) : '' })
+  const u = String(url)
+  if (u.includes('/api/health')) return { json: async () => ({ ok: true, keyConfigured: true }) }
+  fetchCalls.push({ url: u, body: opts && opts.body ? String(opts.body) : '' })
   return { json: async () => ({ ok: true, data: DATA, cached: false }) }
 }
 
@@ -104,6 +106,12 @@ const FILE_TEXT = `<html><head><script type="__bundler/manifest">${embedJson(MAN
   check('结果区出现', !$('#result').classList.contains('hidden'))
   check('标题是课程 · 课次', /DSA1 · L03/.test($('#result-title').textContent), $('#result-title').textContent)
   check('元信息显示已译进度', /已译 3\/4 块/.test($('#result-meta').textContent), $('#result-meta').textContent)
+  check('指标行显示页数', $('#stat-pages').textContent === '2', $('#stat-pages').textContent)
+  check('指标行显示待译块数', $('#stat-blocks').textContent === '4', $('#stat-blocks').textContent)
+  check('指标行显示覆盖率', $('#stat-coverage').textContent === '75%', $('#stat-coverage').textContent)
+  check('卡片页码显示 PAGE 01 / 02', $('#card-page').textContent === 'PAGE 01 / 02', $('#card-page').textContent)
+  check('卡片状态显示就绪', /就绪/.test($('#card-status').textContent), $('#card-status').textContent)
+  check('侧栏引擎状态为在线', /online/.test($('#engine-status').textContent), $('#engine-status').textContent)
   check('失败页有明确提示', !$('#partial-warning').classList.contains('hidden') && /第 2 页/.test($('#partial-warning').textContent), $('#partial-warning').textContent)
   check('创建了原版版式阅读器容器', !!$('#reader-stage .reader-frame'))
   check('页目录按页生成', $$('#toc .toc-item').length === 2, $$('#toc .toc-item').length)

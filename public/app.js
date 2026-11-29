@@ -95,6 +95,82 @@
     $('#btn-save').classList.toggle('hidden', !signedIn)
   }
 
+  // ── 指标行 / 卡片状态 / 引擎状态 / 最近记录 ──────────────────────
+  function setStatEl(sel, text) {
+    var el = $(sel)
+    if (!el) return
+    el.textContent = text
+    el.classList.toggle('is-empty', text === '—')
+  }
+  function setStats(o) {
+    if (!$('#stat-pages')) return
+    if (o.pages != null) setStatEl('#stat-pages', String(o.pages))
+    if (o.blocks != null) setStatEl('#stat-blocks', String(o.blocks))
+    if (o.coverage != null) setStatEl('#stat-coverage', o.coverage + '%')
+    if (o.time != null) setStatEl('#stat-time', (o.time / 1000).toFixed(1) + 's')
+  }
+  function resetStats() {
+    if (!$('#stat-pages')) return
+    ;['#stat-pages', '#stat-blocks', '#stat-coverage', '#stat-time'].forEach(function (s) { setStatEl(s, '—') })
+  }
+  function setCardStatus(kind, text) {
+    var el = $('#card-status')
+    if (!el) return
+    el.classList.toggle('is-busy', kind === 'busy')
+    el.innerHTML = '<i></i>' + esc(text)
+  }
+  async function pingEngine() {
+    var dot = $('#engine-dot'); var label = $('#engine-status')
+    if (!dot || !label) return
+    try {
+      var r = await fetch('/api/health')
+      var j = await r.json()
+      var ok = !!(j && j.keyConfigured)
+      label.textContent = ok ? 'deepseek-chat · online' : 'api key 未配置'
+      dot.classList.toggle('is-off', !ok)
+    } catch (e) {
+      label.textContent = 'backend offline'
+      dot.classList.add('is-off')
+    }
+  }
+
+  async function loadRecents() {
+    var box = $('#recent-list')
+    if (!box) return
+    if (!cloudReady || !state.session) { box.innerHTML = '<p class="side-empty">登录后显示最近记录</p>'; return }
+    try {
+      var r = await db().from('lessons').select('id,name,created_at').order('created_at', { ascending: false })
+      var rows = (r.data || []).slice(0, 4)
+      if (!rows.length) { box.innerHTML = '<p class="side-empty">还没有保存过课件</p>'; return }
+      box.innerHTML = ''
+      rows.forEach(function (l) {
+        var b = document.createElement('button')
+        b.type = 'button'
+        b.className = 'recent-item'
+        b.textContent = l.name
+        b.title = l.name
+        b.addEventListener('click', function () { openRecent(l) })
+        box.appendChild(b)
+      })
+    } catch (e) {
+      box.innerHTML = '<p class="side-empty">读取失败</p>'
+    }
+  }
+
+  async function openRecent(lesson) {
+    try {
+      var r = await db().from('review_packs').select('payload').eq('lesson_id', lesson.id)
+      var p = r.data && r.data[0] && r.data[0].payload
+      if (!p) { setStatus('这条记录没有存档内容。', true); return }
+      $$('.navlink').forEach(function (x) { x.classList.toggle('is-active', x.dataset.view === 'workbench') })
+      $('#view-workbench').classList.remove('hidden')
+      $('#view-overview').classList.add('hidden')
+      openPack(p, { name: lesson.name, source_name: '云端记录' })
+    } catch (e) {
+      setStatus('打开记录失败：' + e.message, true)
+    }
+  }
+
   // ── 视图切换 ─────────────────────────────────────────────────────
   $$('.navlink').forEach(function (t) {
     t.addEventListener('click', function () {
@@ -205,6 +281,7 @@
     hideAuth()
     $('#cloud-banner').classList.add('hidden')
     await loadCourses()
+    await loadRecents()
   }
 
   // ── 文件导入 ─────────────────────────────────────────────────────
@@ -273,6 +350,9 @@
       })
       $('#file-hint').textContent = file.name + ' · ' + blocks.length + ' 个内容块 / ' + pageCount + ' 页 · ' + translatable + ' 块待译 · ' + codeBlocks + ' 个代码块原样保留'
       $('#btn-generate').disabled = false
+      resetStats()
+      setStats({ pages: pageCount, blocks: translatable })
+      setCardStatus('idle', '待生成')
       setStatus('解析完成：' + pageCount + ' 页、' + translatable + ' 块待译、' + codeBlocks + ' 个代码块原样保留。点「生成双语课件」开始翻译。')
     } catch (err) {
       $('#btn-generate').disabled = true
@@ -329,6 +409,9 @@
     $('#empty-state').classList.remove('hidden')
     $('#toc').classList.add('hidden')
     $('#partial-warning').classList.add('hidden')
+    state.lastMs = null
+    resetStats()
+    setCardStatus('idle', '空闲')
   }
 
   // ── 生成 ─────────────────────────────────────────────────────────
@@ -337,6 +420,8 @@
     var btn = $('#btn-generate')
     btn.disabled = true
     var labels = state.pages.map(function (p) { return p.label })
+    var t0 = Date.now()
+    setCardStatus('busy', '生成中')
     startElapsed('正在翻译：① 术语表 + 复习包 ② 按页分批并发翻译')
     try {
       var r = await fetch('/api/generate', {
@@ -347,14 +432,18 @@
       var j = await r.json()
       stopElapsed()
       if (!j.ok) {
+        setCardStatus('error', '生成失败')
         setStatus('生成失败：' + j.error + (j.code === 'KEY_MISSING' ? '（见运行说明里的 .env 步骤）' : ''), true, j.rawText)
         return
       }
       state.data = j.data
       state.currentPage = 1
+      state.lastMs = Date.now() - t0
       renderAll()
       var d = j.data
       var tr = countTranslated(d.blocks), tt = countTranslatable(d.blocks)
+      setStats({ coverage: tt ? Math.round((tr / tt) * 100) : 0, time: state.lastMs })
+      setCardStatus('ready', tt ? '就绪 · ' + tr + '/' + tt : '就绪')
       var bad = d.failedPages && d.failedPages.length ? '，' + d.failedPages.length + ' 页未完成' : ''
       var cached = j.cached ? ' · 命中缓存' : ''
       var saved = cloudReady && state.session ? ' · 正在保存到课程…' : ''
@@ -363,6 +452,7 @@
         try {
           var info = await savePack()
           setStatus('生成完成并已保存到「' + info.courseName + ' / ' + info.lessonName + '」：' + d.pageCount + ' 页、已译 ' + tr + '/' + tt + ' 块' + bad + cached)
+          loadRecents()
         } catch (e) {
           setStatus('生成完成，但保存失败：' + e.message + '。你仍可使用本次结果。', true)
         }
@@ -389,6 +479,7 @@
     $('#result-title').textContent = course + ' · ' + lesson
     var tr = countTranslated(d.blocks), tt = countTranslatable(d.blocks)
     $('#result-meta').textContent = state.filename + ' · ' + d.pageCount + ' 页 / ' + d.blocks.length + ' 个内容块 · 已译 ' + tr + '/' + tt + ' 块 · ' + (d.batchCount || '—') + ' 批并发'
+    setStats({ pages: d.pageCount, blocks: tt, coverage: tt ? Math.round((tr / tt) * 100) : 0 })
 
     var pw = $('#partial-warning')
     if (d.failedPages && d.failedPages.length) {
@@ -547,6 +638,8 @@
     var n = Math.max(1, Math.min(total, state.currentPage || 1))
     var p = state.pages[n - 1]
     $('#page-indicator').textContent = '第 ' + n + ' / ' + total + ' 页' + (p && p.label ? ' · ' + p.label : '')
+    var cp = $('#card-page')
+    if (cp) cp.textContent = 'PAGE ' + String(n).padStart(2, '0') + ' / ' + String(total).padStart(2, '0')
     $('#btn-prev').disabled = n <= 1
     $('#btn-next').disabled = n >= total
     $$('#toc .toc-item').forEach(function (b) { b.classList.toggle('is-current', Number(b.dataset.page) === n) })
@@ -910,6 +1003,7 @@
     try {
       var info = await savePack()
       setStatus('已保存到「' + info.courseName + ' / ' + info.lessonName + '」。')
+      loadRecents()
     } catch (e) {
       setStatus('保存失败：' + e.message, true)
     }
@@ -1043,16 +1137,19 @@
 
   // ── 启动 ─────────────────────────────────────────────────────────
   async function startup() {
+    pingEngine()
     if (!cloudReady) {
       setAccount(false)
+      loadRecents()
       return
     }
     try {
       var r = await cloud.auth.getSession()
-      if (r.error || !r.data) { setAccount(false); return }
+      if (r.error || !r.data) { setAccount(false); loadRecents(); return }
       await onSignedIn(r.data)
     } catch (e) {
       setAccount(false)
+      loadRecents()
     }
   }
 

@@ -117,13 +117,16 @@
     var dot = $('#engine-dot'); var label = $('#engine-status')
     if (!dot || !label) return
     try {
-      var r = await fetch('/api/health')
+      var ctrl = new AbortController()
+      var timer = setTimeout(function () { ctrl.abort() }, 8000)
+      var r = await fetch('/api/health', { signal: ctrl.signal })
+      clearTimeout(timer)
       var j = await r.json()
       var ok = !!(j && j.keyConfigured)
       label.textContent = ok ? 'deepseek-chat · online' : 'api key 未配置'
       dot.classList.toggle('is-off', !ok)
     } catch (e) {
-      label.textContent = 'backend offline'
+      label.textContent = '后端无响应'
       dot.classList.add('is-off')
     }
   }

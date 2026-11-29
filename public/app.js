@@ -289,13 +289,14 @@
         }
       })
       items.sort(function (a, b) {
-        if (Math.abs(b.baseline - a.baseline) > 2) return b.baseline - a.baseline
+        if (Math.abs(a.baseline - b.baseline) > 2) return a.baseline - b.baseline
         return a.x - b.x
       })
       var rows = []
       var cur = null
       items.forEach(function (it) {
-        if (!cur || Math.abs(it.baseline - cur.baseline) > Math.max(2.5, it.h * 0.4)) {
+        var farX = cur && (it.x - cur.x1) > Math.max(36, it.h * 3)
+        if (!cur || farX || Math.abs(it.baseline - cur.baseline) > Math.max(2.5, it.h * 0.4)) {
           cur = { baseline: it.baseline, h: it.h, text: it.str, mono: it.mono, x0: it.x, x1: it.x + (it.w || it.h * 0.55) }
           rows.push(cur)
         } else {
@@ -320,7 +321,6 @@
           /\b(?:print|input|len|range|enumerate|type|def|return)\s*\(/.test(t) ||
           /#\s*\S/.test(t) ||
           /\b[A-Za-z]*Error\b|Traceback/.test(t) ||
-          /^\s*(?:\/\/|\*\*)\s/.test(t) ||
           /^[\w ]+\s\/\/\s|\s\*\*\s/.test(t) ||
           /:=/.test(t) ||
           /(True|False)(\s+(True|False)){2,}/.test(t) ||
@@ -736,7 +736,8 @@
     try {
       var page = await pdf.getPage(num)
       var base = page.getViewport({ scale: 1 })
-      var vp = page.getViewport({ scale: 820 / base.width })
+      var targetW = Math.min(1600, Math.max(1100, Math.round((window.devicePixelRatio || 1) * 900)))
+      var vp = page.getViewport({ scale: targetW / base.width })
       canvas.width = Math.round(vp.width)
       canvas.height = Math.round(vp.height)
       await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise

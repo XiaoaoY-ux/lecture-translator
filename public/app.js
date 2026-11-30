@@ -1193,7 +1193,7 @@
 
   // ── 费曼学习法：你当老师，AI 扮演没来上课的同学 ──────────────────
   var feyn = { messages: [], busy: false, turns: 0 }
-  var FEYN_MAX_TURNS = 3
+  var FEYN_MAX_TURNS = 5
 
   function lectureText() {
     if (!state.data) return ''
@@ -1220,7 +1220,7 @@
     renderFeyn()
   }
 
-  // 答满 3 轮就锁住输入，把注意力引到「点评」上，避免 AI 无限追问
+  // 答满上限就锁住输入，把注意力引到「点评」上，避免 AI 无限追问
   function updateFeynUI() {
     var send = $('#btn-feyn-send')
     var review = $('#btn-feyn-review')

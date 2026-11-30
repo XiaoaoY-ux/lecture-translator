@@ -434,6 +434,9 @@ table.wordtable td:first-child { font-family: var(--mono); white-space: nowrap; 
 .feyn-input textarea { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font: 13.5px/1.75 var(--sans); resize: vertical; outline: none; }
 .feyn-input textarea:focus { border-color: var(--accent-2); box-shadow: 0 0 0 3px rgba(99,102,241,.1); }
 .feyn-actions { display: flex; gap: 8px; margin-top: 10px; }
+.feyn-hint { margin: 8px 0 0; font: 12px/1.6 var(--sans); color: var(--ink-4); }
+.feyn-hint.is-done { color: #0f766e; font-weight: 600; }
+.pill.is-cta { background: var(--accent-2); color: #fff; border-color: transparent; box-shadow: 0 6px 16px rgba(99,102,241,.28); }
 
 .feyn-cues { padding: 10px 16px 0; }
 .feyn-cues .hint { margin: 0 0 4px; }

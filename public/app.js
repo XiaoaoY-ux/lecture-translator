@@ -1192,7 +1192,8 @@
   })
 
   // ── 费曼学习法：你当老师，AI 扮演没来上课的同学 ──────────────────
-  var feyn = { messages: [], busy: false }
+  var feyn = { messages: [], busy: false, turns: 0 }
+  var FEYN_MAX_TURNS = 3
 
   function lectureText() {
     if (!state.data) return ''
@@ -1211,8 +1212,37 @@
   }
 
   function feynSeed() {
-    feyn.messages = [{ role: 'assistant', content: '同学，这节课我请假没来。你能用自己的话，把这节课讲给我听吗？想到哪讲到哪，我会随时打断你问问题。' }]
+    feyn.messages = [{ role: 'assistant', content: '同学，这节课我请假没来。你能用自己的话，把这节课讲给我听吗？想到哪讲到哪，我会追问你。' }]
+    feyn.turns = 0
+    var ta = $('#feyn-text')
+    if (ta) ta.disabled = false
+    updateFeynUI()
     renderFeyn()
+  }
+
+  // 答满 3 轮就锁住输入，把注意力引到「点评」上，避免 AI 无限追问
+  function updateFeynUI() {
+    var send = $('#btn-feyn-send')
+    var review = $('#btn-feyn-review')
+    var hint = $('#feyn-hint')
+    var ta = $('#feyn-text')
+    var left = Math.max(0, FEYN_MAX_TURNS - feyn.turns)
+    var done = feyn.turns >= FEYN_MAX_TURNS
+    var reviewed = feyn.messages.some(function (m) { return m.review })
+    if (send) send.disabled = done
+    if (ta) ta.disabled = done
+    if (review) review.classList.toggle('is-cta', done && !reviewed)
+    if (!hint) return
+    if (reviewed) {
+      hint.textContent = '点评已生成。想再练一遍，点右上角「重新开始」。'
+      hint.classList.add('is-done')
+    } else if (done) {
+      hint.textContent = '已经答满 ' + FEYN_MAX_TURNS + ' 轮，他不再追问了。点「讲完了，请你点评」，听听哪里讲清楚了、哪里还含糊。'
+      hint.classList.add('is-done')
+    } else {
+      hint.textContent = '已经讲 ' + feyn.turns + ' / ' + FEYN_MAX_TURNS + ' 轮，还剩 ' + left + ' 轮追问。答满后他就不再追问了。'
+      hint.classList.remove('is-done')
+    }
   }
 
   function renderFeyn() {
@@ -1235,6 +1265,7 @@
       log.appendChild(d)
     })
     log.scrollTop = log.scrollHeight
+    updateFeynUI()
   }
 
   async function feynAsk(mode) {
@@ -1251,17 +1282,20 @@
           lecture: lectureText(),
           messages: feyn.messages.map(function (m) { return { role: m.role, content: m.content } }),
           mode: mode,
+          round: mode === 'chat' ? feyn.turns + 1 : feyn.turns,
+          maxRounds: FEYN_MAX_TURNS,
         }),
       })
       var j = await r.json()
       if (!j.ok) { setStatus('同学没听清：' + j.error, true); return }
       feyn.messages.push({ role: 'assistant', content: j.reply, review: mode === 'review' })
+      if (mode === 'chat') feyn.turns = Math.min(FEYN_MAX_TURNS, feyn.turns + 1)
       renderFeyn()
     } catch (e) {
       setStatus('请求失败：' + (e && e.message) + '。稍等两秒再发一次。', true)
     } finally {
       feyn.busy = false
-      if (btn) btn.disabled = false
+      updateFeynUI()
     }
   }
 
@@ -1269,6 +1303,7 @@
     var ta = $('#feyn-text')
     var v = ta.value.trim()
     if (!v || feyn.busy) return
+    if (feyn.turns >= FEYN_MAX_TURNS) { updateFeynUI(); return }
     feyn.messages.push({ role: 'user', content: v })
     ta.value = ''
     renderFeyn()

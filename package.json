@@ -2,7 +2,7 @@
   "name": "lecture-bilingual-translator",
   "version": "2.0.0",
   "private": true,
-  "description": "课件翻译台：英文课件 -> 保留原版版式的双语课件（+ 复习包 / 考前总览）",
+  "description": "课件翻译台：英文课件 -> 保留原版版式的双语课件（+ 复习包 / 费曼练习）",
   "main": "server.js",
   "engines": {
     "node": ">=18"

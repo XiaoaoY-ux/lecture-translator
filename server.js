@@ -241,6 +241,10 @@ const FEYNMAN_CHAT_SYSTEM = `你是《人工智能导论》班上的大一同学
 3. 对方讲得笼统时，请他用一个具体例子说明；术语（list、stack、index 等）保留英文。
 4. 不要客套，不要说「你说得很好」，就正常提问。`
 
+const FEYNMAN_CLOSE_SYSTEM = `你是刚听完同学讲解的大一同学。同学已经答满追问轮数，这次不要再提问了。
+只回 1-2 句：先用一句话确认你听懂的部分，如果还有没讲到的关键点就点一句，最后提醒他点「讲完了，请你点评」。
+不要客套，不要展开讲解，不要用 Markdown。`
+
 const FEYNMAN_REVIEW_SYSTEM = `你是刚听完同学讲解的大一同学，现在给同伴反馈。严格依据课件内容判断对错。
 用纯文本分四段输出（不要表格、不要 Markdown 标题符号）：
 【讲清楚的地方】2-3 条，指出他讲对了什么
@@ -250,16 +254,20 @@ const FEYNMAN_REVIEW_SYSTEM = `你是刚听完同学讲解的大一同学，现�
 语气像同学，直接、不客套；术语保留英文。`
 
 app.post('/api/feynman', async (req, res) => {
-  const { lecture, messages, mode } = req.body || {}
+  const { lecture, messages, mode, round, maxRounds } = req.body || {}
   if (!keyConfigured()) return res.status(500).json({ ok: false, code: 'KEY_MISSING', error: '服务端还没有配置 DEEPSEEK_API_KEY。' })
   const text = String(lecture || '').slice(0, 12000)
   if (!text) return res.status(400).json({ ok: false, error: '没有课件内容：先生成一次双语课件再练习。' })
   const history = Array.isArray(messages) ? messages.filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string').slice(-12) : []
   const review = mode === 'review'
+  const limit = Math.max(1, Math.min(6, Number(maxRounds) || 3))
+  const answered = Math.max(0, Number(round) || 0)
+  const closing = !review && answered >= limit
   try {
-    const sys = (review ? FEYNMAN_REVIEW_SYSTEM : FEYNMAN_CHAT_SYSTEM) + `\n\n【这节课的课件原文，仅供你判断对错，不要照搬】\n` + text
+    const base = review ? FEYNMAN_REVIEW_SYSTEM : (closing ? FEYNMAN_CLOSE_SYSTEM : FEYNMAN_CHAT_SYSTEM)
+    const sys = base + `\n\n【这节课的课件原文，仅供你判断对错，不要照搬】\n` + text
     const out = await callDeepSeek([{ role: 'system', content: sys }, ...history], review ? 1200 : 400, { json: false, temperature: review ? 0.3 : 0.7 })
-    return res.json({ ok: true, reply: String(out).trim() })
+    return res.json({ ok: true, reply: String(out).trim(), closing: closing })
   } catch (err) {
     return res.status(502).json({ ok: false, error: redact(err.message || '模型调用失败') })
   }
